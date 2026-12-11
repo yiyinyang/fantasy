@@ -1,0 +1,30 @@
+{
+  "name": "text-shot",
+  "version": "1.0.0",
+  "private": true,
+  "description": "终端里的横版投篮小游戏（纯 Node.js，零依赖）",
+  "type": "module",
+  "bin": {
+    "text-shot": "index.js"
+  },
+  "scripts": {
+    "start": "node index.js",
+    "demo": "node index.js --demo",
+    "web": "node web/server.js",
+    "web:no-open": "node web/server.js --no-open",
+    "build": "node tools/build-web.js",
+    "check:web": "node tools/check-web.js",
+    "test": "node --test"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "keywords": [
+    "cli",
+    "game",
+    "terminal",
+    "basketball",
+    "ascii-art"
+  ],
+  "license": "MIT"
+}

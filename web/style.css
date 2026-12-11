@@ -1,0 +1,313 @@
+:root {
+  --bg: #060a12;
+  --panel: #0c1422;
+  --panel-2: #111c2e;
+  --line: #1d2c45;
+  --text: #e8f1ff;
+  --muted: #7d90ac;
+  --accent: #35e6c4;
+  --amber: #ffd166;
+  --mono: ui-monospace, "SFMono-Regular", "JetBrains Mono", Consolas, monospace;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  background:
+    radial-gradient(1200px 600px at 50% -10%, #12203a 0%, rgba(18, 32, 58, 0) 60%),
+    radial-gradient(900px 500px at 80% 110%, #17101a 0%, rgba(23, 16, 26, 0) 55%),
+    var(--bg);
+  color: var(--text);
+  font-family: ui-sans-serif, system-ui, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+.app {
+  width: min(1100px, 100%);
+  margin: 0 auto;
+  padding: clamp(12px, 2vw, 24px);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-height: 100%;
+  justify-content: center;
+}
+
+/* ---------- 顶部记分栏 ---------- */
+.bar {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  flex-wrap: wrap;
+}
+
+.brand {
+  margin: 0;
+  font-size: clamp(14px, 1.6vw, 18px);
+  font-weight: 800;
+  letter-spacing: 0.22em;
+  text-transform: uppercase;
+  color: #eaf6ff;
+}
+
+.brand span {
+  color: var(--accent);
+  letter-spacing: 0.14em;
+  font-size: 0.66em;
+  margin-left: 4px;
+  opacity: 0.9;
+}
+
+.stats {
+  display: flex;
+  gap: clamp(10px, 2vw, 22px);
+  margin: 0 0 0 auto;
+}
+
+.stats div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 44px;
+}
+
+.stats dt {
+  font-size: 10px;
+  letter-spacing: 0.16em;
+  color: var(--muted);
+  text-transform: uppercase;
+}
+
+.stats dd {
+  margin: 0;
+  font-family: var(--mono);
+  font-size: clamp(15px, 1.8vw, 19px);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: #eaf6ff;
+}
+
+.ghost {
+  appearance: none;
+  border: 1px solid var(--line);
+  background: var(--panel);
+  color: var(--text);
+  border-radius: 10px;
+  width: 38px;
+  height: 38px;
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+  transition: transform 0.12s ease, border-color 0.12s ease;
+}
+
+.ghost:hover {
+  border-color: var(--accent);
+  transform: translateY(-1px);
+}
+
+/* ---------- 球场 ---------- */
+.stage {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 79 / 53;
+  border-radius: 16px;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  background: #05080f;
+  box-shadow:
+    0 24px 60px rgba(0, 0, 0, 0.55),
+    0 0 0 1px rgba(255, 255, 255, 0.03) inset;
+  cursor: pointer;
+  touch-action: manipulation;
+  user-select: none;
+}
+
+.stage:active {
+  transform: scale(0.998);
+}
+
+#court {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.banner {
+  position: absolute;
+  left: 50%;
+  top: 9%;
+  transform: translate(-50%, -8px) scale(0.92);
+  padding: 8px 20px;
+  border-radius: 999px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  font-size: clamp(13px, 1.7vw, 17px);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.18s ease, transform 0.18s cubic-bezier(0.2, 1.6, 0.4, 1);
+  white-space: nowrap;
+}
+
+.banner.show {
+  opacity: 1;
+  transform: translate(-50%, 0) scale(1);
+}
+
+.banner.good {
+  color: #04231d;
+  background: linear-gradient(180deg, #8bffdd, #2fe0b4);
+  box-shadow: 0 8px 28px rgba(53, 230, 196, 0.4);
+}
+
+.banner.bad {
+  color: #2c0808;
+  background: linear-gradient(180deg, #ffb0b0, #ff7a7a);
+  box-shadow: 0 8px 28px rgba(255, 122, 122, 0.32);
+}
+
+.banner.tone {
+  color: #241b04;
+  background: linear-gradient(180deg, #ffe6a6, var(--amber));
+  box-shadow: 0 8px 28px rgba(255, 209, 102, 0.3);
+}
+
+/* ---------- 仪表盘 ---------- */
+.panel {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px 14px;
+  align-items: center;
+}
+
+.meter {
+  --pos: 0%;
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: linear-gradient(180deg, var(--panel-2), var(--panel));
+  transition: border-color 0.16s ease, box-shadow 0.16s ease, transform 0.16s ease;
+}
+
+.meter.active {
+  border-color: rgba(255, 209, 102, 0.75);
+  box-shadow: 0 0 0 1px rgba(255, 209, 102, 0.25), 0 0 26px rgba(255, 209, 102, 0.16);
+  transform: translateY(-1px);
+}
+
+.meter .name {
+  font-size: 11px;
+  letter-spacing: 0.16em;
+  color: var(--muted);
+}
+
+.meter .value {
+  font-family: var(--mono);
+  font-size: 15px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  min-width: 4ch;
+  text-align: right;
+}
+
+.meter.active .value {
+  color: var(--amber);
+}
+
+.track {
+  position: relative;
+  height: 9px;
+  border-radius: 999px;
+  background: #16233a;
+  box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.5);
+  overflow: visible;
+}
+
+.meter-fill {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: var(--pos);
+  border-radius: 999px;
+  background: linear-gradient(90deg, #1fb894, #4bffd0);
+  box-shadow: 0 0 12px rgba(75, 255, 208, 0.35);
+}
+
+.meter-marker {
+  position: absolute;
+  top: -4px;
+  bottom: -4px;
+  left: var(--pos);
+  width: 3px;
+  margin-left: -1.5px;
+  border-radius: 3px;
+  background: var(--amber);
+  box-shadow: 0 0 10px rgba(255, 209, 102, 0.9);
+}
+
+.meter:not(.active) .meter-marker {
+  background: #8fa4c2;
+  box-shadow: none;
+}
+
+.hint {
+  grid-column: 1 / -1;
+  margin: 2px 0 0;
+  font-size: clamp(13px, 1.5vw, 15px);
+  color: #cfe0ff;
+  min-height: 1.4em;
+}
+
+.keys {
+  grid-column: 1 / -1;
+  margin: 0;
+  font-size: 12px;
+  color: var(--muted);
+  line-height: 1.7;
+}
+
+kbd {
+  display: inline-block;
+  padding: 1px 6px;
+  border-radius: 5px;
+  border: 1px solid var(--line);
+  border-bottom-width: 2px;
+  background: #0f1a2b;
+  color: #cfe0ff;
+  font-family: var(--mono);
+  font-size: 11px;
+}
+
+@media (max-width: 720px) {
+  .stats {
+    gap: 10px;
+  }
+  .stats dd {
+    font-size: 15px;
+  }
+  .panel {
+    grid-template-columns: 1fr;
+  }
+  .brand {
+    letter-spacing: 0.16em;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .banner,
+  .meter,
+  .ghost {
+    transition: none;
+  }
+}

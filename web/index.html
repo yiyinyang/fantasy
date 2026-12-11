@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="dark" />
+    <title>TEXT SHOT · Canvas 版投篮</title>
+    <link
+      rel="icon"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='14' fill='%23f08a2e'/%3E%3Cpath d='M2 16h28M16 2v28M5 6c6 6 6 14 0 20M27 6c-6 6-6 14 0 20' stroke='%23712c0b' stroke-width='1.8' fill='none'/%3E%3C/svg%3E"
+    />
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <main class="app">
+      <header class="bar">
+        <h1 class="brand">TEXT SHOT <span>canvas</span></h1>
+        <dl class="stats">
+          <div><dt>得分</dt><dd id="stat-points">0</dd></div>
+          <div><dt>命中</dt><dd id="stat-made">0/0</dd></div>
+          <div><dt>连中</dt><dd id="stat-streak">0</dd></div>
+          <div><dt>最佳</dt><dd id="stat-best">0</dd></div>
+          <div><dt>距离</dt><dd id="stat-distance">26</dd></div>
+        </dl>
+        <button id="mute" class="ghost" type="button" aria-pressed="false" aria-label="音效开关">🔊</button>
+      </header>
+
+      <div class="stage" id="stage">
+        <canvas id="court" aria-label="投篮球场：人物在左，篮筐在右"></canvas>
+        <div class="banner" id="banner" role="status" aria-live="polite"></div>
+      </div>
+
+      <section class="panel">
+        <div class="meter" id="meter-angle">
+          <span class="name">角度</span>
+          <span class="track"><span class="meter-marker"></span></span>
+          <span class="value" id="value-angle">47°</span>
+        </div>
+        <div class="meter" id="meter-power">
+          <span class="name">力度</span>
+          <span class="track"><span class="meter-fill"></span><span class="meter-marker"></span></span>
+          <span class="value" id="value-power">60%</span>
+        </div>
+        <p class="hint" id="hint">按 空格 开始瞄篮</p>
+        <p class="keys">
+          <kbd>空格</kbd> / 点击球场：锁定角度 → 出手 → 下一球　<kbd>R</kbd> 重开　<kbd>M</kbd> 静音　<kbd>G</kbd> 轨迹提示
+        </p>
+      </section>
+    </main>
+    <script type="module" src="./main.js"></script>
+  </body>
+</html>
