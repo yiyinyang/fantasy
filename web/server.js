@@ -100,7 +100,7 @@ async function resolveIssue({ create = false } = {}) {
     issueCache = { number: issue.number, url: issue.html_url };
     return issueCache;
   }
-  const query = encodeURIComponent(`repo:${LEADERBOARD.owner}/${LEADERBOARD.repo} in:title "TEXT SHOT" state:open`);
+  const query = encodeURIComponent(`repo:${LEADERBOARD.owner}/${LEADERBOARD.repo} is:issue in:title "TEXT SHOT" state:open`);
   const found = await ghJson(`/search/issues?q=${query}&per_page=5`);
   const hit = (found.items ?? []).find((item) => typeof item.title === 'string' && item.title.includes('TEXT SHOT'));
   if (hit) {

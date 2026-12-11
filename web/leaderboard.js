@@ -127,7 +127,7 @@ export function createLeaderboard({
       const issue = await res.json();
       return { number: issue.number, url: issue.html_url };
     }
-    const query = encodeURIComponent(`repo:${owner}/${repo} in:title "${titleKeyword}"`);
+    const query = encodeURIComponent(`repo:${owner}/${repo} is:issue in:title "${titleKeyword}"`);
     const res = await fetchImpl(`https://api.github.com/search/issues?q=${query}&per_page=5`, { headers: GITHUB_HEADERS });
     if (!res.ok) throw new Error(`GitHub 搜索 ${res.status}`);
     const data = await res.json();
