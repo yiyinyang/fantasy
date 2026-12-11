@@ -16,8 +16,8 @@ const dom = {
   banner: document.getElementById('banner'),
   hint: document.getElementById('hint'),
   round: document.getElementById('stat-round'),
+  points: document.getElementById('stat-points'),
   made: document.getElementById('stat-made'),
-  streak: document.getElementById('stat-streak'),
   time: document.getElementById('stat-time'),
   distance: document.getElementById('stat-distance'),
   angleMeter: document.getElementById('meter-angle'),
@@ -30,8 +30,8 @@ const dom = {
   boardNote: document.getElementById('board-note'),
   playerName: document.getElementById('player-name'),
   result: document.getElementById('result'),
+  resultPoints: document.getElementById('result-points'),
   resultMade: document.getElementById('result-made'),
-  resultRounds: document.getElementById('result-rounds'),
   resultTime: document.getElementById('result-time'),
   resultRank: document.getElementById('result-rank'),
   resultStatus: document.getElementById('result-status'),
@@ -75,13 +75,13 @@ function syncHud() {
   const pct = Math.round(powerToT(game.power) * 100);
   const deg = Math.round(game.angleDeg);
   const seconds = (elapsedMs(game) / 1000).toFixed(1);
-  const key = [game.round, game.made, game.streak, game.distance, seconds, deg, pct, game.phase].join('|');
+  const key = [game.round, game.points, game.made, game.distance, seconds, deg, pct, game.phase].join('|');
   if (key === hudKey) return;
   hudKey = key;
 
   dom.round.textContent = `${Math.max(1, game.round)}/${game.rounds}`;
+  dom.points.textContent = String(game.points);
   dom.made.textContent = `${game.made}/${game.rounds}`;
-  dom.streak.textContent = String(game.streak);
   dom.time.textContent = `${seconds}s`;
   dom.distance.textContent = String(game.distance);
   dom.angleValue.textContent = `${deg}°`;
@@ -130,8 +130,8 @@ function currentName() {
 }
 
 function showResultCard() {
-  dom.resultMade.textContent = String(game.made);
-  dom.resultRounds.textContent = `/${game.rounds}`;
+  dom.resultPoints.textContent = String(game.points);
+  dom.resultMade.textContent = `${game.made}/${game.rounds}`;
   dom.resultTime.textContent = formatDuration(game.finalMs);
   dom.resultRank.textContent = '';
   dom.resultStatus.textContent = '正在记录成绩…';
@@ -149,21 +149,19 @@ function hideResultCard() {
 
 async function onGameOver() {
   showResultCard();
-  const played = { name: currentName(), made: game.made, rounds: game.rounds, ms: game.finalMs };
+  const played = { name: currentName(), points: game.points, made: game.made, rounds: game.rounds, ms: game.finalMs };
   try {
     const result = await board.submit(played);
-    const ranked = await refreshBoard({ highlightId: result.entry?.id ?? null });
+    await refreshBoard();
 
-    const index = ranked.findIndex(
-      (item) =>
-        (result.entry?.id && item.id === result.entry.id) ||
-        (item.made === played.made && item.ms === played.ms && item.name === played.name),
-    );
-    if (index >= 0) dom.resultRank.textContent = `第 ${index + 1} 名`;
+    if (result.rank) dom.resultRank.textContent = `第 ${result.rank} 名`;
 
     if (result.ok) {
       dom.resultStatus.textContent = `已记到 GitHub${result.issue ? ` Issue #${result.issue}` : ''}`;
       dom.resultStatus.className = 'result-status ok';
+    } else if (result.qualified === false) {
+      dom.resultStatus.textContent = `只留前 ${result.keep ?? LEADERBOARD.keep} 名，这局排第 ${result.rank ?? '-'}，没有记录`;
+      dom.resultStatus.className = 'result-status warn';
     } else {
       dom.resultStatus.textContent = `没能记录：${result.error}`;
       dom.resultStatus.className = 'result-status err';
@@ -179,7 +177,7 @@ function escapeHtml(text) {
   return String(text).replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch]);
 }
 
-function renderBoard(list, highlightId = null) {
+function renderBoard(list) {
   if (!list.length) {
     dom.boardList.innerHTML = '<li class="board-empty">还没有成绩，打完一局就会出现在这里</li>';
     return;
@@ -188,19 +186,20 @@ function renderBoard(list, highlightId = null) {
     .map((item, index) => {
       const isTop = index === 0 ? ' class="top1"' : '';
       const rank = String(index + 1).padStart(2, '0');
-      return `<li${isTop}><span class="board-rank">${rank}</span><span class="board-name">${escapeHtml(item.name)}</span><span class="board-made">${item.made}/${item.rounds}</span><span class="board-time">${formatDuration(item.ms)}</span></li>`;
+      return `<li${isTop}><span class="board-rank">${rank}</span><span class="board-name">${escapeHtml(item.name)}</span><span class="board-points">${item.points} 分</span><span class="board-made">${item.made}/${item.rounds}</span><span class="board-time">${formatDuration(item.ms)}</span></li>`;
     })
     .join('');
 }
 
-async function refreshBoard({ highlightId = null } = {}) {
+async function refreshBoard() {
   const data = await board.load({ force: true });
   const ranked = rankEntries(data.entries);
-  renderBoard(ranked.slice(0, LEADERBOARD.topN), highlightId);
+  renderBoard(ranked.slice(0, LEADERBOARD.topN));
   dom.boardIssue.textContent = data.issue ? `· Issue #${data.issue}` : '';
   dom.boardNote.textContent = data.error
     ? `读取失败：${data.error}`
-    : data.note ?? `每局 ${LEADERBOARD.rounds} 球，按命中数降序、用时升序排名，成绩存在 GitHub Issue 里。`;
+    : data.note ??
+      `每局 ${LEADERBOARD.rounds} 球，按总分降序、用时升序排名，只记录前 ${LEADERBOARD.keep} 名（显示前 ${LEADERBOARD.topN}）。`;
   return ranked;
 }
 

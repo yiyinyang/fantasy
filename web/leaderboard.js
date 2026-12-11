@@ -12,20 +12,21 @@ function cleanName(raw) {
 }
 
 // 生成评论正文
-export function buildCommentBody({ name, made, rounds, ms, at }) {
+export function buildCommentBody({ name, made, rounds, ms, points, at }) {
   const safe = {
     v: 1,
     name: cleanName(name),
     made: Math.max(0, Math.round(Number(made) || 0)),
     rounds: Math.max(1, Math.round(Number(rounds) || LEADERBOARD.rounds)),
     ms: Math.max(0, Math.round(Number(ms) || 0)),
+    points: Math.max(0, Math.round(Number(points) || 0)),
     at: typeof at === 'string' ? at : new Date().toISOString(),
   };
   const seconds = (safe.ms / 1000).toFixed(1);
   const rate = Math.round((safe.made / safe.rounds) * 100);
   // JSON 里的 "<" 转义掉，避免提前闭合 HTML 注释
   const payload = JSON.stringify(safe).replace(/</g, '\\u003c');
-  return `**${safe.name}** · ${safe.made}/${safe.rounds} · ${seconds}s（命中率 ${rate}%）\n\n<!-- ${SCORE_MARK} ${payload} -->`;
+  return `**${safe.name}** · 总分 ${safe.points} · 命中 ${safe.made}/${safe.rounds} · ${seconds}s（命中率 ${rate}%）\n\n<!-- ${SCORE_MARK} ${payload} -->`;
 }
 
 // 从一条 issue 评论里解析成绩，不是成绩评论就返回 null
@@ -44,10 +45,15 @@ export function parseComment(comment) {
   const ms = Number(data.ms);
   if (!Number.isFinite(made) || !Number.isFinite(rounds) || !Number.isFinite(ms)) return null;
   if (rounds <= 0 || made < 0 || made > rounds || ms <= 0) return null;
+  // 老数据可能没有 points：按“每球 2 分”兜底
+  const rawPoints = Number(data.points);
+  const points = Number.isFinite(rawPoints) ? Math.round(rawPoints) : Math.round(made) * 2;
+  if (points < Math.round(made) * 2 || points > Math.round(rounds) * 3) return null; // 每球 2~3 分
   return {
     id: comment.id ?? null,
     url: comment.html_url ?? null,
     name: cleanName(data.name),
+    points,
     made: Math.round(made),
     rounds: Math.round(rounds),
     ms: Math.round(ms),
@@ -59,11 +65,23 @@ export function parseComments(comments = []) {
   return (Array.isArray(comments) ? comments : []).map(parseComment).filter(Boolean);
 }
 
-// 排名：命中多的在前；同样命中比用时；再比谁先打出来
+// 排名：总分高的在前；同分比用时；再比谁先打出来
 export function rankEntries(entries = [], limit = Infinity) {
   return [...entries]
-    .sort((a, b) => b.made - a.made || a.ms - b.ms || String(a.at).localeCompare(String(b.at)))
+    .sort((a, b) => b.points - a.points || b.made - a.made || a.ms - b.ms || String(a.at).localeCompare(String(b.at)))
     .slice(0, limit);
+}
+
+// 把一条新成绩并入已有成绩，算出名次，并给出要淘汰掉的旧成绩
+export function applySubmission(candidate, entries = [], keep = LEADERBOARD.keep) {
+  const ranked = rankEntries([...entries, candidate]);
+  const index = ranked.indexOf(candidate);
+  const rank = index + 1;
+  const qualified = index >= 0 && rank <= keep;
+  if (!qualified) return { rank, qualified, pruned: [] };
+  const survivors = new Set(ranked.slice(0, keep));
+  const pruned = entries.filter((item) => !survivors.has(item));
+  return { rank, qualified, pruned };
 }
 
 // 62.4s / 1:02.4
@@ -156,9 +174,9 @@ export function createLeaderboard({
       return value;
     },
 
-    // 一局结束后提交：{ name, made, rounds, ms }
-    async submit({ name, made, rounds = LEADERBOARD.rounds, ms }) {
-      const payload = { name: cleanName(name), made, rounds, ms, at: new Date().toISOString() };
+    // 一局结束后提交：{ name, points, made, rounds, ms }
+    async submit({ name, points, made, rounds = LEADERBOARD.rounds, ms }) {
+      const payload = { name: cleanName(name), points, made, rounds, ms, at: new Date().toISOString() };
       try {
         const res = await fetchImpl(apiBase, {
           method: 'POST',
@@ -166,11 +184,21 @@ export function createLeaderboard({
           body: JSON.stringify(payload),
         });
         const data = await res.json().catch(() => ({}));
-        if (!res.ok) return { ok: false, error: data.error ?? `HTTP ${res.status}` };
+        if (!res.ok) return { ok: false, qualified: false, error: data.error ?? `HTTP ${res.status}` };
         cache = null;
-        return { ok: true, entry: data.entry ?? null, issue: data.issue ?? null, url: data.url ?? null };
+        return {
+          ok: data.ok !== false,
+          qualified: data.qualified !== false,
+          rank: data.rank ?? null,
+          keep: data.keep ?? LEADERBOARD.keep,
+          removed: data.removed ?? 0,
+          error: data.error ?? null,
+          entry: data.entry ?? null,
+          issue: data.issue ?? null,
+          url: data.url ?? null,
+        };
       } catch (error) {
-        return { ok: false, error: String(error?.message ?? error) };
+        return { ok: false, qualified: false, error: String(error?.message ?? error) };
       }
     },
   };

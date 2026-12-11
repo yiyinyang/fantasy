@@ -9,7 +9,7 @@ import { extname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { LEADERBOARD } from './config.js';
-import { buildCommentBody, parseComment, parseComments } from './leaderboard.js';
+import { applySubmission, buildCommentBody, parseComment, parseComments } from './leaderboard.js';
 
 const ROOT = resolve(fileURLToPath(new URL('..', import.meta.url)));
 const MIME = {
@@ -149,11 +149,11 @@ async function handleLeaderboard(req, res) {
     if (req.method === 'GET') {
       const issue = await resolveIssue();
       if (!issue) {
-        sendJson(res, 200, { issue: null, url: null, entries: [], note: '还没有成绩记录' });
+        sendJson(res, 200, { issue: null, url: null, entries: [], keep: LEADERBOARD.keep, note: '还没有成绩记录' });
         return;
       }
-      const comments = await ghJson(`${REPO_PATH}/issues/${issue.number}/comments?per_page=100`);
-      sendJson(res, 200, { issue: issue.number, url: issue.url, entries: parseComments(comments) });
+      const comments = await ghJson(`${REPO_PATH}/issues/${issue.number}/comments?per_page=100&sort=created&direction=desc`);
+      sendJson(res, 200, { issue: issue.number, url: issue.url, entries: parseComments(comments), keep: LEADERBOARD.keep });
       return;
     }
     if (req.method === 'POST') {
@@ -165,19 +165,74 @@ async function handleLeaderboard(req, res) {
       const made = Math.round(Number(input.made));
       const rounds = Math.round(Number(input.rounds) || LEADERBOARD.rounds);
       const ms = Math.round(Number(input.ms));
+      const points = Math.round(Number(input.points));
       const valid =
-        Number.isFinite(made) && Number.isFinite(rounds) && Number.isFinite(ms) && rounds > 0 && made >= 0 && made <= rounds && ms > 0;
+        Number.isFinite(made) &&
+        Number.isFinite(rounds) &&
+        Number.isFinite(ms) &&
+        Number.isFinite(points) &&
+        rounds > 0 &&
+        made >= 0 &&
+        made <= rounds &&
+        ms > 0 &&
+        points >= made * 2 && // 每进一球至少 2 分
+        points <= rounds * 3; // 一球最多 3 分
       if (!valid) {
         sendJson(res, 400, { error: '成绩参数不合法' });
         return;
       }
+
       const issue = await resolveIssue({ create: true });
+      const existing = parseComments(
+        await ghJson(`${REPO_PATH}/issues/${issue.number}/comments?per_page=100&sort=created&direction=desc`),
+      );
+      const candidate = { id: null, name: input.name, made, rounds, ms, points, at: new Date().toISOString() };
+      const { rank, qualified, pruned } = applySubmission(candidate, existing, LEADERBOARD.keep);
+
+      // 只记录前 keep 名：没进榜就不写
+      if (!qualified) {
+        sendJson(res, 200, {
+          ok: false,
+          qualified: false,
+          rank,
+          keep: LEADERBOARD.keep,
+          issue: issue.number,
+          url: issue.url,
+          error: `只记录前 ${LEADERBOARD.keep} 名，这局排第 ${rank}`,
+        });
+        return;
+      }
+
       const created = await ghJson(`${REPO_PATH}/issues/${issue.number}/comments`, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ body: buildCommentBody({ ...input, made, rounds, ms }) }),
+        body: JSON.stringify({ body: buildCommentBody(candidate) }),
       });
-      sendJson(res, 201, { ok: true, issue: issue.number, url: created.html_url, entry: parseComment(created) });
+
+      // 被挤出前 keep 名的旧成绩删掉，保证 issue 里只有榜内成绩
+      let removed = 0;
+      if (LEADERBOARD.prune) {
+        for (const old of pruned) {
+          if (!old.id) continue;
+          try {
+            await ghJson(`${REPO_PATH}/issues/comments/${old.id}`, { method: 'DELETE' });
+            removed += 1;
+          } catch {
+            /* 删不掉就留着，下次提交再清 */
+          }
+        }
+      }
+
+      sendJson(res, 201, {
+        ok: true,
+        qualified: true,
+        rank,
+        keep: LEADERBOARD.keep,
+        removed,
+        issue: issue.number,
+        url: created.html_url,
+        entry: parseComment(created),
+      });
       return;
     }
     sendJson(res, 405, { error: '只支持 GET / POST' });

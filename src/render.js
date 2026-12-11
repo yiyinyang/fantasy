@@ -87,7 +87,9 @@ function renderHeader(game, layout, color) {
     { text: 'TEXT SHOT', color: COLORS.accent },
     { text: ' 第 ', color: COLORS.dim },
     { text: `${game.round}/${game.rounds}`, color: COLORS.head },
-    { text: ' 球 · 命中 ', color: COLORS.dim },
+    { text: ' 球 · 总分 ', color: COLORS.dim },
+    { text: String(game.points), color: COLORS.head },
+    { text: ' · 命中 ', color: COLORS.dim },
     { text: `${game.made}/${game.rounds}`, color: COLORS.head },
     { text: ' · 用时 ', color: COLORS.dim },
     { text: `${(elapsedMs(game) / 1000).toFixed(1)}s`, color: COLORS.head },
@@ -187,7 +189,7 @@ function renderHint(game, layout, theme, color) {
     segments = [seg(`球在飞… 角度 ${Math.round(game.angleDeg)}° · 力度 ${pct}%`)];
   } else if (game.phase === 'over') {
     const tone = game.messageTone === 'good' ? 'good' : 'bad';
-    segments = [seg(`本局 ${game.made}/${game.rounds} · ${(game.finalMs / 1000).toFixed(1)}s  `, tone), seg('空格 ', 'head'), seg('再来一局')];
+    segments = [seg(`本局 ${game.points} 分（${game.made}/${game.rounds}）· ${(game.finalMs / 1000).toFixed(1)}s  `, tone), seg('空格 ', 'head'), seg('再来一局')];
   } else {
     const tone = game.messageTone === 'good' ? 'good' : 'bad';
     segments = [seg(`${game.message}  `, tone), seg('空格 ', 'head'), seg('继续')];

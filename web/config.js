@@ -7,5 +7,7 @@ export const LEADERBOARD = {
   issueNumber: 0,
   issueTitle: '🏀 TEXT SHOT 排行榜',
   rounds: 10,
-  topN: 3,
+  topN: 3, // 界面上显示前几名
+  keep: 10, // issue 里最多留几条成绩（没进前 10 的不记录）
+  prune: true, // 被挤出前 10 的旧成绩顺手删掉（false 则只增不删）
 };

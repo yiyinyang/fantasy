@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import {
+  applySubmission,
   buildCommentBody,
   formatDuration,
   parseComment,
@@ -12,10 +13,11 @@ import {
 const comment = (body, id = 1) => ({ id, body, html_url: `https://github.com/x/y/issues/1#issuecomment-${id}` });
 
 test('成绩评论：写进去再读回来是同一份数据', () => {
-  const body = buildCommentBody({ name: '阿伟', made: 7, rounds: 10, ms: 62340, at: '2026-12-11T10:00:00.000Z' });
+  const body = buildCommentBody({ name: '阿伟', points: 18, made: 7, rounds: 10, ms: 62340, at: '2026-12-11T10:00:00.000Z' });
   // 正文是给人看的
   assert.match(body, /阿伟/);
-  assert.match(body, /7\/10/);
+  assert.match(body, /总分 18/);
+  assert.match(body, /命中 7\/10/);
   assert.match(body, /62\.3s/);
   // 数据藏在注释里
   assert.match(body, /<!-- text-shot-score \{/);
@@ -25,6 +27,7 @@ test('成绩评论：写进去再读回来是同一份数据', () => {
     id: 42,
     url: 'https://github.com/x/y/issues/1#issuecomment-42',
     name: '阿伟',
+    points: 18,
     made: 7,
     rounds: 10,
     ms: 62340,
@@ -37,31 +40,64 @@ test('不是成绩的评论一律忽略', () => {
   assert.equal(parseComment(comment('<!-- text-shot-score {坏掉的 json} -->')), null);
   assert.equal(parseComment(comment('<!-- text-shot-score {"made":11,"rounds":10,"ms":1000} -->')), null, '进球数不能超过球数');
   assert.equal(parseComment(comment('<!-- text-shot-score {"made":3,"rounds":10,"ms":0} -->')), null, '用时必须大于 0');
+  assert.equal(parseComment(comment('<!-- text-shot-score {"made":5,"points":1,"rounds":10,"ms":1000} -->')), null, '进 5 球不可能只有 1 分');
+  assert.equal(parseComment(comment('<!-- text-shot-score {"made":1,"points":99,"rounds":10,"ms":1000} -->')), null, '总分超过上限');
   assert.equal(parseComment(null), null);
   assert.equal(parseComment({}), null);
 
-  const mixed = [comment('hello', 1), comment(buildCommentBody({ name: 'A', made: 5, rounds: 10, ms: 30000 }), 2)];
+  const mixed = [comment('hello', 1), comment(buildCommentBody({ name: 'A', points: 10, made: 5, rounds: 10, ms: 30000 }), 2)];
   assert.equal(parseComments(mixed).length, 1);
+  // 老数据没有 points 时按每球 2 分兜底
+  const legacy = parseComment(comment('<!-- text-shot-score {"made":4,"rounds":10,"ms":5000} -->'));
+  assert.equal(legacy.points, 8);
 });
 
 test('昵称会被清洗：去标签、截断、空名字变匿名', () => {
-  const long = buildCommentBody({ name: '<script>alert(1)</script>一二三四五六七八九十', made: 1, rounds: 10, ms: 1000 });
+  const long = buildCommentBody({ name: '<script>alert(1)</script>一二三四五六七八九十', points: 2, made: 1, rounds: 10, ms: 1000 });
   assert.ok(!long.includes('<script>'), '标签要被洗掉');
   const entry = parseComment(comment(long));
   assert.ok(entry.name.length <= 16);
-  assert.equal(parseComment(comment(buildCommentBody({ name: '   ', made: 1, rounds: 10, ms: 1000 }))).name, '匿名');
+  assert.equal(parseComment(comment(buildCommentBody({ name: '   ', points: 2, made: 1, rounds: 10, ms: 1000 }))).name, '匿名');
 });
 
-test('排名：命中多的在前，同命中比用时', () => {
+test('排名：总分高的在前，同分比用时', () => {
   const entries = [
-    { id: 1, name: 'A', made: 6, rounds: 10, ms: 40000, at: '2026-01-02' },
-    { id: 2, name: 'B', made: 9, rounds: 10, ms: 90000, at: '2026-01-03' },
-    { id: 3, name: 'C', made: 6, rounds: 10, ms: 30000, at: '2026-01-04' },
-    { id: 4, name: 'D', made: 9, rounds: 10, ms: 70000, at: '2026-01-05' },
+    { id: 1, name: 'A', points: 14, made: 6, rounds: 10, ms: 40000, at: '2026-01-02' },
+    { id: 2, name: 'B', points: 21, made: 9, rounds: 10, ms: 90000, at: '2026-01-03' },
+    { id: 3, name: 'C', points: 14, made: 6, rounds: 10, ms: 30000, at: '2026-01-04' },
+    { id: 4, name: 'D', points: 21, made: 9, rounds: 10, ms: 70000, at: '2026-01-05' },
   ];
   assert.deepEqual(rankEntries(entries).map((e) => e.id), [4, 2, 3, 1]);
   assert.deepEqual(rankEntries(entries, 3).map((e) => e.id), [4, 2, 3], '取前三名');
   assert.deepEqual(rankEntries([]), []);
+});
+
+test('只留前 N 名：进不了榜就不记，被挤掉的会被列出来', () => {
+  const keep = 3;
+  const board = [
+    { id: 1, name: 'A', points: 20, made: 8, rounds: 10, ms: 40000, at: '2026-01-01' },
+    { id: 2, name: 'B', points: 18, made: 7, rounds: 10, ms: 40000, at: '2026-01-02' },
+    { id: 3, name: 'C', points: 16, made: 6, rounds: 10, ms: 40000, at: '2026-01-03' },
+  ];
+
+  // 打得比榜尾还差 → 不进榜
+  const bad = { id: null, name: 'X', points: 9, made: 3, rounds: 10, ms: 30000, at: '2026-01-09' };
+  const denied = applySubmission(bad, board, keep);
+  assert.equal(denied.qualified, false);
+  assert.equal(denied.rank, 4);
+  assert.deepEqual(denied.pruned, []);
+
+  // 打了 22 分 → 进榜第 1，原来的第 3 名被挤掉
+  const good = { id: null, name: 'Y', points: 22, made: 8, rounds: 10, ms: 60000, at: '2026-01-10' };
+  const accepted = applySubmission(good, board, keep);
+  assert.equal(accepted.qualified, true);
+  assert.equal(accepted.rank, 1);
+  assert.deepEqual(accepted.pruned.map((e) => e.id), [3]);
+
+  // 榜单还没满时不会淘汰任何人
+  const fresh = applySubmission(good, [board[0]], keep);
+  assert.equal(fresh.qualified, true);
+  assert.deepEqual(fresh.pruned, []);
 });
 
 test('用时格式化', () => {

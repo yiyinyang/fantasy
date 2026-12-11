@@ -389,6 +389,10 @@ kbd {
   color: #ff9b9b;
 }
 
+.result-status.warn {
+  color: var(--amber);
+}
+
 .result-hint {
   margin: 8px 0 0;
   font-size: 12px;
@@ -473,7 +477,7 @@ kbd {
 
 .board-list li {
   display: grid;
-  grid-template-columns: 22px 1fr auto auto;
+  grid-template-columns: 22px 1fr auto auto auto;
   align-items: baseline;
   gap: 10px;
   padding: 6px 10px;
@@ -512,6 +516,12 @@ kbd {
   font-family: var(--mono);
   font-weight: 700;
   color: #8bffdd;
+}
+
+.board-points {
+  font-family: var(--mono);
+  font-weight: 700;
+  color: var(--amber);
 }
 
 .board-time {
