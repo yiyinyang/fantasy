@@ -155,3 +155,66 @@ test('窗口尺寸变化后会重新摆放篮筐', () => {
   assert.equal(game.hoop.rimTipX, small.release.x + game.distance);
   assert.ok(game.hoop.rimBackX + 4 <= small.width, '缩窗后篮架仍要在画面内');
 });
+
+// 打一球：一路按空格到出手，跑完飞行
+function playShot(game, shot = { angleDeg: 50, power: 0.9 }) {
+  setShot(game, shot);
+  shoot(game);
+  return game;
+}
+
+test('一局 10 球：第 10 球后收官，记下 x/10 与用时', () => {
+  const layout = createLayout(80, 30);
+  const game = createGame({ layout, rng: () => 0.5 });
+  assert.equal(game.rounds, 10);
+  assert.equal(game.round, 1, '开局就是第 1 球');
+  assert.equal(game.phase, 'ready');
+
+  for (let round = 1; round <= 10; round += 1) {
+    assert.equal(game.round, round, `应该在第 ${round} 球`);
+    playShot(game);
+    if (round < 10) {
+      assert.equal(game.phase, 'result', `第 ${round} 球后是结果画面`);
+      for (let f = 0; f < RESULT_FRAMES; f += 1) tick(game);
+      assert.equal(game.phase, 'angle', '结果画面走完自动进下一球');
+    }
+  }
+
+  assert.equal(game.phase, 'over', '第 10 球结束应该收官');
+  assert.equal(game.attempts, 10);
+  assert.ok(game.made >= 0 && game.made <= 10);
+  assert.ok(game.finalMs > 0, '应该记下总用时');
+  assert.match(game.message, /^\d+\/10 · \d+\.\ds$/);
+
+  // 收官画面不计时
+  const frozen = game.elapsedFrames;
+  for (let i = 0; i < 40; i += 1) tick(game);
+  assert.equal(game.elapsedFrames, frozen, '等结果的时间不算在成绩里');
+
+  // 空格再来一局
+  action(game);
+  assert.equal(game.phase, 'angle');
+  assert.equal(game.round, 1);
+  assert.equal(game.made, 0);
+  assert.equal(game.attempts, 0);
+  assert.equal(game.elapsedFrames, 0);
+  assert.equal(game.finalMs, 0);
+});
+
+test('计时只发生在瞄准/出手/飞行，结果画面不算', () => {
+  const layout = createLayout(80, 30);
+  const game = createGame({ layout, rng: () => 0.5 });
+
+  action(game); // ready -> angle
+  tick(game);
+  tick(game);
+  assert.equal(game.elapsedFrames, 2, '瞄准阶段计时');
+
+  playShot(game);
+  const afterShot = game.elapsedFrames;
+  assert.ok(afterShot > 2, '出手和飞行都要计时');
+
+  for (let i = 0; i < RESULT_FRAMES; i += 1) tick(game);
+  assert.equal(game.elapsedFrames, afterShot, '结果画面不追加计时');
+});
+

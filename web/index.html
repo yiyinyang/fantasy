@@ -16,10 +16,10 @@
       <header class="bar">
         <h1 class="brand">TEXT SHOT <span>canvas</span></h1>
         <dl class="stats">
-          <div><dt>得分</dt><dd id="stat-points">0</dd></div>
-          <div><dt>命中</dt><dd id="stat-made">0/0</dd></div>
+          <div><dt>第几球</dt><dd id="stat-round">1/10</dd></div>
+          <div><dt>命中</dt><dd id="stat-made">0/10</dd></div>
           <div><dt>连中</dt><dd id="stat-streak">0</dd></div>
-          <div><dt>最佳</dt><dd id="stat-best">0</dd></div>
+          <div><dt>用时</dt><dd id="stat-time">0.0s</dd></div>
           <div><dt>距离</dt><dd id="stat-distance">26</dd></div>
         </dl>
         <button id="mute" class="ghost" type="button" aria-pressed="false" aria-label="音效开关">🔊</button>
@@ -28,6 +28,13 @@
       <div class="stage" id="stage">
         <canvas id="court" aria-label="投篮球场：人物在左，篮筐在右"></canvas>
         <div class="banner" id="banner" role="status" aria-live="polite"></div>
+        <div class="result" id="result" hidden>
+          <p class="result-kicker">本局结束</p>
+          <p class="result-score"><b id="result-made">0</b><span id="result-rounds">/10</span></p>
+          <p class="result-meta"><span id="result-time">0.0s</span><span id="result-rank"></span></p>
+          <p class="result-status" id="result-status">正在记录成绩…</p>
+          <p class="result-hint"><kbd>空格</kbd> 再来一局</p>
+        </div>
       </div>
 
       <section class="panel">
@@ -45,6 +52,19 @@
         <p class="keys">
           <kbd>空格</kbd> / 点击球场：锁定角度 → 出手 → 下一球　<kbd>R</kbd> 重开　<kbd>M</kbd> 静音　<kbd>G</kbd> 轨迹提示
         </p>
+      </section>
+
+      <section class="board">
+        <div class="board-head">
+          <h2>排行榜 <span class="board-sub" id="board-issue">载入中…</span></h2>
+          <label class="name-field">昵称
+            <input id="player-name" maxlength="16" placeholder="玩家" autocomplete="nickname" />
+          </label>
+        </div>
+        <ol class="board-list" id="board-list">
+          <li class="board-empty">载入中…</li>
+        </ol>
+        <p class="board-note" id="board-note">成绩会存到 GitHub Issue 里，每次开局都会重新读取。</p>
       </section>
     </main>
     <script type="module" src="./main.js"></script>

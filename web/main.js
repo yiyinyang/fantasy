@@ -1,27 +1,40 @@
-import { FPS, action, createGame, tick } from '../src/game.js';
+import { FPS, action, createGame, elapsedMs, tick } from '../src/game.js';
 import { angleToT, powerToT } from '../src/physics.js';
+import { LEADERBOARD } from './config.js';
+import { createLeaderboard, formatDuration, rankEntries } from './leaderboard.js';
 import { createCourtRenderer } from './render.js';
 import { createSfx } from './sfx.js';
 import { createWebWorld } from './world.js';
 
 const world = createWebWorld();
 const sfx = createSfx();
+const board = createLeaderboard({ owner: LEADERBOARD.owner, repo: LEADERBOARD.repo });
 
 const dom = {
   stage: document.getElementById('stage'),
   canvas: document.getElementById('court'),
   banner: document.getElementById('banner'),
   hint: document.getElementById('hint'),
-  points: document.getElementById('stat-points'),
+  round: document.getElementById('stat-round'),
   made: document.getElementById('stat-made'),
   streak: document.getElementById('stat-streak'),
-  best: document.getElementById('stat-best'),
+  time: document.getElementById('stat-time'),
   distance: document.getElementById('stat-distance'),
   angleMeter: document.getElementById('meter-angle'),
   angleValue: document.getElementById('value-angle'),
   powerMeter: document.getElementById('meter-power'),
   powerValue: document.getElementById('value-power'),
   mute: document.getElementById('mute'),
+  boardList: document.getElementById('board-list'),
+  boardIssue: document.getElementById('board-issue'),
+  boardNote: document.getElementById('board-note'),
+  playerName: document.getElementById('player-name'),
+  result: document.getElementById('result'),
+  resultMade: document.getElementById('result-made'),
+  resultRounds: document.getElementById('result-rounds'),
+  resultTime: document.getElementById('result-time'),
+  resultRank: document.getElementById('result-rank'),
+  resultStatus: document.getElementById('result-status'),
 };
 
 let game = createGame({ layout: world.layout });
@@ -33,11 +46,12 @@ let bannerTimer = 0;
 let prevBall = { x: world.layout.release.x, y: world.layout.release.y };
 
 const HINTS = {
-  ready: '按 空格 / 点击球场　开始瞄篮',
+  ready: '按 空格 / 点击球场　开始 10 球挑战',
   angle: '角度指针在扫动，看准了按 空格 锁定',
   power: '看准力度，再按 空格 出手',
   flight: '球在空中…',
   result: '空格 继续下一球（稍后自动继续）',
+  over: '10 球结束，按 空格 再来一局',
 };
 
 function fit() {
@@ -60,14 +74,15 @@ let hudKey = '';
 function syncHud() {
   const pct = Math.round(powerToT(game.power) * 100);
   const deg = Math.round(game.angleDeg);
-  const key = [game.points, game.made, game.attempts, game.streak, game.bestStreak, game.distance, deg, pct, game.phase].join('|');
+  const seconds = (elapsedMs(game) / 1000).toFixed(1);
+  const key = [game.round, game.made, game.streak, game.distance, seconds, deg, pct, game.phase].join('|');
   if (key === hudKey) return;
   hudKey = key;
 
-  dom.points.textContent = String(game.points);
-  dom.made.textContent = `${game.made}/${game.attempts}`;
+  dom.round.textContent = `${Math.max(1, game.round)}/${game.rounds}`;
+  dom.made.textContent = `${game.made}/${game.rounds}`;
   dom.streak.textContent = String(game.streak);
-  dom.best.textContent = String(game.bestStreak);
+  dom.time.textContent = `${seconds}s`;
   dom.distance.textContent = String(game.distance);
   dom.angleValue.textContent = `${deg}°`;
   dom.powerValue.textContent = `${pct}%`;
@@ -102,7 +117,91 @@ function stepGame() {
   if (game.ball && game.phase === 'flight') prevBall = { x: game.ball.x, y: game.ball.y };
   const wasFlight = game.phase === 'flight';
   tick(game);
-  if (wasFlight && game.phase === 'result') onShotEnd();
+  if (wasFlight && (game.phase === 'result' || game.phase === 'over')) {
+    onShotEnd();
+    if (game.phase === 'over') onGameOver();
+  }
+}
+
+// ---------- 一局结束：结算 + 记录成绩 ----------
+function currentName() {
+  const raw = dom.playerName?.value ?? '';
+  return String(raw).trim() || '匿名';
+}
+
+function showResultCard() {
+  dom.resultMade.textContent = String(game.made);
+  dom.resultRounds.textContent = `/${game.rounds}`;
+  dom.resultTime.textContent = formatDuration(game.finalMs);
+  dom.resultRank.textContent = '';
+  dom.resultStatus.textContent = '正在记录成绩…';
+  dom.resultStatus.className = 'result-status';
+  dom.result.hidden = false;
+  requestAnimationFrame(() => dom.result.classList.add('show'));
+}
+
+function hideResultCard() {
+  dom.result.classList.remove('show');
+  setTimeout(() => {
+    if (!dom.result.classList.contains('show')) dom.result.hidden = true;
+  }, 240);
+}
+
+async function onGameOver() {
+  showResultCard();
+  const played = { name: currentName(), made: game.made, rounds: game.rounds, ms: game.finalMs };
+  try {
+    const result = await board.submit(played);
+    const ranked = await refreshBoard({ highlightId: result.entry?.id ?? null });
+
+    const index = ranked.findIndex(
+      (item) =>
+        (result.entry?.id && item.id === result.entry.id) ||
+        (item.made === played.made && item.ms === played.ms && item.name === played.name),
+    );
+    if (index >= 0) dom.resultRank.textContent = `第 ${index + 1} 名`;
+
+    if (result.ok) {
+      dom.resultStatus.textContent = `已记到 GitHub${result.issue ? ` Issue #${result.issue}` : ''}`;
+      dom.resultStatus.className = 'result-status ok';
+    } else {
+      dom.resultStatus.textContent = `没能记录：${result.error}`;
+      dom.resultStatus.className = 'result-status err';
+    }
+  } catch (error) {
+    dom.resultStatus.textContent = `没能记录：${error?.message ?? error}`;
+    dom.resultStatus.className = 'result-status err';
+  }
+}
+
+// ---------- 排行榜 UI ----------
+function escapeHtml(text) {
+  return String(text).replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch]);
+}
+
+function renderBoard(list, highlightId = null) {
+  if (!list.length) {
+    dom.boardList.innerHTML = '<li class="board-empty">还没有成绩，打完一局就会出现在这里</li>';
+    return;
+  }
+  dom.boardList.innerHTML = list
+    .map((item, index) => {
+      const isTop = index === 0 ? ' class="top1"' : '';
+      const rank = String(index + 1).padStart(2, '0');
+      return `<li${isTop}><span class="board-rank">${rank}</span><span class="board-name">${escapeHtml(item.name)}</span><span class="board-made">${item.made}/${item.rounds}</span><span class="board-time">${formatDuration(item.ms)}</span></li>`;
+    })
+    .join('');
+}
+
+async function refreshBoard({ highlightId = null } = {}) {
+  const data = await board.load({ force: true });
+  const ranked = rankEntries(data.entries);
+  renderBoard(ranked.slice(0, LEADERBOARD.topN), highlightId);
+  dom.boardIssue.textContent = data.issue ? `· Issue #${data.issue}` : '';
+  dom.boardNote.textContent = data.error
+    ? `读取失败：${data.error}`
+    : data.note ?? `每局 ${LEADERBOARD.rounds} 球，按命中数降序、用时升序排名，成绩存在 GitHub Issue 里。`;
+  return ranked;
 }
 
 function press() {
@@ -120,6 +219,12 @@ function press() {
     renderer.particles.clear();
     shake = 0;
   }
+  if (before === 'over') {
+    renderer.particles.clear();
+    shake = 0;
+    dom.banner.className = 'banner';
+    hideResultCard();
+  }
   syncHud();
 }
 
@@ -129,6 +234,7 @@ function restart() {
   renderer.particles.clear();
   clearTimeout(bannerTimer);
   dom.banner.className = 'banner';
+  hideResultCard();
   hudKey = '';
   shake = 0;
   syncHud();
@@ -215,6 +321,25 @@ function boot() {
   });
   dom.mute.title = '音效已开启（M）';
   syncHud();
+
+  // 昵称记在本机
+  try {
+    const saved = window.localStorage.getItem('text-shot:name');
+    if (saved) dom.playerName.value = saved;
+  } catch {
+    /* 隐私模式下没有 localStorage，忽略 */
+  }
+  dom.playerName.addEventListener('input', () => {
+    try {
+      window.localStorage.setItem('text-shot:name', dom.playerName.value.trim());
+    } catch {
+      /* 忽略 */
+    }
+  });
+
+  // 开局先读一次排行榜
+  refreshBoard();
+
   requestAnimationFrame((now) => {
     last = now;
     requestAnimationFrame(loop);

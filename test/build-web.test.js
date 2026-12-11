@@ -103,11 +103,11 @@ test('parseModule 抽出 import，且不留下 import/export 关键字', async (
 
   assert.deepEqual(
     imports.map((item) => item.spec),
-    ['../src/game.js', '../src/physics.js', './render.js', './sfx.js', './world.js'],
+    ['../src/game.js', '../src/physics.js', './config.js', './leaderboard.js', './render.js', './sfx.js', './world.js'],
   );
   assert.deepEqual(
     imports[0].bindings.map((b) => b.local),
-    ['FPS', 'action', 'createGame', 'tick'],
+    ['FPS', 'action', 'createGame', 'elapsedMs', 'tick'],
   );
   assert.equal(exports.length, 0, 'main.js 不导出任何东西');
   assert.ok(!/^import\s/m.test(code));
@@ -165,7 +165,7 @@ test('打包产物能在“浏览器”里真正跑起来：启动 → 锁角度
     `画布按 devicePixelRatio 放大（实际 ${canvas.width}x${canvas.height}）`,
   );
   assert.ok(env.ctx.calls.length > 50, '第一帧就该画了不少东西');
-  assert.match(env.elements.get('hint').textContent, /开始瞄篮/);
+  assert.match(env.elements.get('hint').textContent, /开始 10 球挑战/);
 
   env.press(); // ready -> angle
   assert.match(env.elements.get('hint').textContent, /角度/);
@@ -177,7 +177,11 @@ test('打包产物能在“浏览器”里真正跑起来：启动 → 锁角度
   assert.match(env.elements.get('hint').textContent, /球在空中/);
 
   env.step(400);
-  assert.match(env.elements.get('stat-made').textContent, /^\d+\/\d+$/, '记分栏应该更新成 x/y');
+  assert.match(env.elements.get('stat-made').textContent, /^\d+\/10$/, '命中显示成 x/10');
+  assert.match(env.elements.get('stat-round').textContent, /^([1-9]|10)\/10$/, '应该至少打完一球');
+  assert.match(env.elements.get('banner').className, /(good|bad)/, '投完应该给出结果提示');
+  assert.ok(env.ctx.calls.length > 5000, '整个过程应该持续在画');
+});
 
 test('dist/index.html 是自包含单文件：样式脚本全内联、没有外部引用', async () => {
   const outDir = join(tmpdir(), `text-shot-dist-${process.pid}`);
@@ -193,10 +197,5 @@ test('dist/index.html 是自包含单文件：样式脚本全内联、没有外�
   assert.ok(bytes > 20000, `单文件应该有几十 KB，实际 ${bytes}`);
 
   await rm(outDir, { recursive: true, force: true });
-});
-
-  assert.notEqual(env.elements.get('stat-made').textContent.split('/')[1], '0', '应该至少出手过一次');
-  assert.match(env.elements.get('banner').className, /(good|bad)/, '投完应该给出结果提示');
-  assert.ok(env.ctx.calls.length > 5000, '整个过程应该持续在画');
 });
 

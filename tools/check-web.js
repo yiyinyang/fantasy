@@ -35,6 +35,19 @@ for (const [url, expected] of urls) {
   }
 }
 
+// 排行榜接口：没有 token 时也应该能读（返回 200 + entries: []）
+try {
+  const res = await fetch(`http://127.0.0.1:${PORT}/api/leaderboard`);
+  const data = await res.json();
+  const ok = res.status === 200 && Array.isArray(data.entries);
+  if (!ok) failed += 1;
+  const detail = data.error ? ` error=${data.error}` : ` entries=${data.entries?.length ?? '?'} issue=${data.issue ?? 'none'}`;
+  console.log(`${ok ? 'OK ' : 'FAIL'} ${res.status} application/json${detail} /api/leaderboard`);
+} catch (error) {
+  failed += 1;
+  console.log(`FAIL /api/leaderboard ${error.message}`);
+}
+
 child.kill();
 console.log(failed === 0 ? 'ALL OK' : `${failed} FAILED`);
 process.exit(failed === 0 ? 0 : 1);

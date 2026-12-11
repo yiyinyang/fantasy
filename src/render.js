@@ -1,5 +1,6 @@
 import { Canvas, cutToWidth, joinSides, segmentsToLine, textWidth } from './canvas.js';
 import { COLORS, getTheme } from './theme.js';
+import { elapsedMs } from './game.js';
 import { isLayoutCramped } from './layout.js';
 import { angleToT, launchVelocity, powerToT, predictTrail } from './physics.js';
 
@@ -84,10 +85,12 @@ function drawBall(canvas, game, layout, theme, color) {
 function renderHeader(game, layout, color) {
   const segments = [
     { text: 'TEXT SHOT', color: COLORS.accent },
-    { text: ' 得分 ', color: COLORS.dim },
-    { text: String(game.points), color: COLORS.head },
-    { text: ' 命中 ', color: COLORS.dim },
-    { text: `${game.made}/${game.attempts}`, color: COLORS.head },
+    { text: ' 第 ', color: COLORS.dim },
+    { text: `${game.round}/${game.rounds}`, color: COLORS.head },
+    { text: ' 球 · 命中 ', color: COLORS.dim },
+    { text: `${game.made}/${game.rounds}`, color: COLORS.head },
+    { text: ' · 用时 ', color: COLORS.dim },
+    { text: `${(elapsedMs(game) / 1000).toFixed(1)}s`, color: COLORS.head },
   ];
   if (game.streak >= 2) {
     segments.push(
@@ -182,6 +185,9 @@ function renderHint(game, layout, theme, color) {
     segments = [seg('空格 ', 'head'), seg('出手！  '), seg(`角度 ${Math.round(game.angleDeg)}° · 力度 ${pct}%`)];
   } else if (game.phase === 'flight') {
     segments = [seg(`球在飞… 角度 ${Math.round(game.angleDeg)}° · 力度 ${pct}%`)];
+  } else if (game.phase === 'over') {
+    const tone = game.messageTone === 'good' ? 'good' : 'bad';
+    segments = [seg(`本局 ${game.made}/${game.rounds} · ${(game.finalMs / 1000).toFixed(1)}s  `, tone), seg('空格 ', 'head'), seg('再来一局')];
   } else {
     const tone = game.messageTone === 'good' ? 'good' : 'bad';
     segments = [seg(`${game.message}  `, tone), seg('空格 ', 'head'), seg('继续')];

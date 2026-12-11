@@ -367,7 +367,7 @@ export function createCourtRenderer({ canvas, world }) {
   // 瞄准提示：只画到最高点之前，不泄露落点
   function drawGuide(game, opts) {
     if (opts.guide === false) return;
-    if (game.phase === 'flight' || game.phase === 'result') return;
+    if (game.phase === 'flight' || game.phase === 'result' || game.phase === 'over') return;
     const { vx, vy } = launchVelocity(game.angleDeg, game.power);
     const points = predictTrail({ x: layout.release.x, y: layout.release.y, vx, vy }, { ratio: 0.55 });
     const sx = proj.px(layout.release.x);

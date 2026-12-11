@@ -5,12 +5,18 @@ export const FPS = 30;
 export const SWEEP_FRAMES = 66; // 指针从一个端点扫到另一个端点所需帧数（约 2.2 秒）
 export const RESULT_FRAMES = 75; // 结果画面停留帧数（约 2.5 秒后自动下一球）
 export const DISTANCE_RANGE = [20, 38];
+export const GAME_ROUNDS = 10; // 一局 10 球
 
-export function createGame({ layout, rng = Math.random }) {
+export function createGame({ layout, rng = Math.random, rounds = GAME_ROUNDS }) {
   const game = {
     layout,
     rng,
-    phase: 'ready', // ready -> angle -> power -> flight -> result
+    rounds,
+    // ready -> angle -> power -> flight -> result -> ... -> over
+    phase: 'ready',
+    round: 0,
+    elapsedFrames: 0, // 只在 angle/power/flight 里累加，等于玩家真正在打的时间
+    finalMs: 0,
     angleT: 0.5,
     angleDir: 1,
     angleDeg: angleFromT(0.5),
@@ -30,9 +36,29 @@ export function createGame({ layout, rng = Math.random }) {
     resultFrames: 0,
     frame: 0,
   };
-  nextRound(game);
-  game.phase = 'ready';
+  startGame(game);
+  game.phase = 'ready'; // 等玩家按一下空格才真正开始计时
   return game;
+}
+
+// 开始新的一局：清空计分与计时，布置第 1 球
+export function startGame(game) {
+  game.points = 0;
+  game.made = 0;
+  game.attempts = 0;
+  game.streak = 0;
+  game.bestStreak = 0;
+  game.round = 0;
+  game.elapsedFrames = 0;
+  game.finalMs = 0;
+  game.resultFrames = 0;
+  nextRound(game);
+  return game;
+}
+
+// 这一局已用时间（毫秒）
+export function elapsedMs(game) {
+  return Math.round((game.elapsedFrames / FPS) * 1000);
 }
 
 // 场地尺寸变化（窗口 resize）时重新摆放篮筐
@@ -62,6 +88,7 @@ export function nextRound(game) {
   const max = Math.max(min, Math.min(DISTANCE_RANGE[1], layout.maxDistance));
   const distance = Math.round(min + (max - min) * rng());
 
+  game.round = Math.min(game.round + 1, game.rounds);
   game.phase = 'angle';
   game.distance = distance;
   game.hoop = createHoop({
@@ -101,6 +128,10 @@ function sweep(t, dir) {
 
 export function tick(game) {
   game.frame += 1;
+  // 只统计玩家真正在打的时间（等结果、看结束画面不算）
+  if (game.phase === 'angle' || game.phase === 'power' || game.phase === 'flight') {
+    game.elapsedFrames += 1;
+  }
   if (game.phase === 'angle') {
     [game.angleT, game.angleDir] = sweep(game.angleT, game.angleDir);
     game.angleDeg = angleFromT(game.angleT);
@@ -148,6 +179,10 @@ export function action(game) {
     nextRound(game);
     return true;
   }
+  if (game.phase === 'over') {
+    startGame(game); // 直接开下一局，进入第 1 球的角度扫描
+    return true;
+  }
   return false;
 }
 
@@ -162,7 +197,6 @@ export function setShot(game, { angleDeg, power }) {
 
 function finishShot(game) {
   const ball = game.ball;
-  game.phase = 'result';
   game.resultFrames = 0;
   game.attempts += 1;
 
@@ -180,5 +214,16 @@ function finishShot(game) {
     game.message = ball.touchedBoard ? '打板了，没进…' : ball.touchedRim ? '砸到篮筐了…' : '三不沾…';
     game.messageTone = 'bad';
   }
+
+  if (game.round >= game.rounds) {
+    // 最后一球：直接收官，进入结算画面
+    game.phase = 'over';
+    game.finalMs = elapsedMs(game);
+    game.message = `${game.made}/${game.rounds} · ${(game.finalMs / 1000).toFixed(1)}s`;
+    game.messageTone = game.made * 2 >= game.rounds ? 'good' : 'bad';
+    return game;
+  }
+
+  game.phase = 'result';
   return game;
 }

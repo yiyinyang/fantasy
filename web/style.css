@@ -311,3 +311,216 @@ kbd {
     transition: none;
   }
 }
+
+/* ---------- 一局结束的结算卡 ---------- */
+.result {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: min(340px, 80%);
+  padding: 16px 20px 14px;
+  border-radius: 18px;
+  border: 1px solid rgba(120, 200, 255, 0.22);
+  background: rgba(8, 14, 24, 0.88);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.6), 0 0 0 1px rgba(255, 255, 255, 0.04) inset;
+  text-align: center;
+  opacity: 0;
+  transform: translate(-50%, -50%) scale(0.94);
+  transition: opacity 0.22s ease, transform 0.22s cubic-bezier(0.2, 1.5, 0.4, 1);
+  pointer-events: none;
+}
+
+.result[hidden] {
+  display: none;
+}
+
+.result.show {
+  opacity: 1;
+  transform: translate(-50%, -50%) scale(1);
+}
+
+.result-kicker {
+  margin: 0;
+  font-size: 11px;
+  letter-spacing: 0.22em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.result-score {
+  margin: 6px 0 2px;
+  font-family: var(--mono);
+  font-size: clamp(32px, 6vw, 46px);
+  font-weight: 800;
+  line-height: 1;
+}
+
+.result-score b {
+  color: var(--amber);
+}
+
+.result-score span {
+  font-size: 0.5em;
+  color: var(--muted);
+}
+
+.result-meta {
+  margin: 4px 0 0;
+  display: flex;
+  gap: 14px;
+  justify-content: center;
+  font-family: var(--mono);
+  font-size: 14px;
+  color: #cfe0ff;
+}
+
+.result-status {
+  margin: 10px 0 0;
+  min-height: 1.2em;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.result-status.ok {
+  color: #6ef2c9;
+}
+
+.result-status.err {
+  color: #ff9b9b;
+}
+
+.result-hint {
+  margin: 8px 0 0;
+  font-size: 12px;
+  color: #9fb4d4;
+}
+
+/* ---------- 排行榜 ---------- */
+.board {
+  display: grid;
+  gap: 8px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  border: 1px solid var(--line);
+  background: linear-gradient(180deg, var(--panel-2), var(--panel));
+}
+
+.board-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.board-head h2 {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin: 0;
+  font-size: 13px;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: #dbe9ff;
+}
+
+.board-sub {
+  font-size: 11px;
+  font-weight: 400;
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--muted);
+}
+
+.board-sub a {
+  color: var(--accent);
+  text-decoration: none;
+}
+
+.name-field {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  letter-spacing: 0.12em;
+  color: var(--muted);
+}
+
+.name-field input {
+  width: 108px;
+  padding: 5px 8px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: #0b1421;
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+}
+
+.name-field input:focus {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px rgba(53, 230, 196, 0.16);
+}
+
+.board-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+
+.board-list li {
+  display: grid;
+  grid-template-columns: 22px 1fr auto auto;
+  align-items: baseline;
+  gap: 10px;
+  padding: 6px 10px;
+  border-radius: 9px;
+  background: rgba(255, 255, 255, 0.025);
+  font-size: 13px;
+}
+
+.board-list li.top1 {
+  background: linear-gradient(90deg, rgba(255, 209, 102, 0.16), rgba(255, 209, 102, 0.02));
+  border: 1px solid rgba(255, 209, 102, 0.28);
+}
+
+.board-list li.board-empty {
+  grid-template-columns: 1fr;
+  color: var(--muted);
+}
+
+.board-rank {
+  font-family: var(--mono);
+  font-weight: 700;
+  color: var(--muted);
+}
+
+.board-list li.top1 .board-rank {
+  color: var(--amber);
+}
+
+.board-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.board-made {
+  font-family: var(--mono);
+  font-weight: 700;
+  color: #8bffdd;
+}
+
+.board-time {
+  font-family: var(--mono);
+  color: #cfe0ff;
+}
+
+.board-note {
+  margin: 0;
+  font-size: 11px;
+  color: var(--muted);
+}

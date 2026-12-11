@@ -1,0 +1,177 @@
+// 排行榜：成绩存在 GitHub Issue 的评论里。
+// 评论正文是给人看的文字，真正的数据藏在一条 HTML 注释里，解析时只认这条注释。
+import { LEADERBOARD } from './config.js';
+
+export const SCORE_MARK = 'text-shot-score';
+const SCORE_RE = /<!--\s*text-shot-score\s*(\{[\s\S]*?\})\s*-->/;
+const GITHUB_HEADERS = { accept: 'application/vnd.github+json' };
+
+function cleanName(raw) {
+  const text = String(raw ?? '').replace(/[<>\r\n\t]/g, ' ').trim();
+  return text ? text.slice(0, 16) : '匿名';
+}
+
+// 生成评论正文
+export function buildCommentBody({ name, made, rounds, ms, at }) {
+  const safe = {
+    v: 1,
+    name: cleanName(name),
+    made: Math.max(0, Math.round(Number(made) || 0)),
+    rounds: Math.max(1, Math.round(Number(rounds) || LEADERBOARD.rounds)),
+    ms: Math.max(0, Math.round(Number(ms) || 0)),
+    at: typeof at === 'string' ? at : new Date().toISOString(),
+  };
+  const seconds = (safe.ms / 1000).toFixed(1);
+  const rate = Math.round((safe.made / safe.rounds) * 100);
+  // JSON 里的 "<" 转义掉，避免提前闭合 HTML 注释
+  const payload = JSON.stringify(safe).replace(/</g, '\\u003c');
+  return `**${safe.name}** · ${safe.made}/${safe.rounds} · ${seconds}s（命中率 ${rate}%）\n\n<!-- ${SCORE_MARK} ${payload} -->`;
+}
+
+// 从一条 issue 评论里解析成绩，不是成绩评论就返回 null
+export function parseComment(comment) {
+  const body = typeof comment?.body === 'string' ? comment.body : '';
+  const match = SCORE_RE.exec(body);
+  if (!match) return null;
+  let data;
+  try {
+    data = JSON.parse(match[1]);
+  } catch {
+    return null;
+  }
+  const made = Number(data.made);
+  const rounds = Number(data.rounds);
+  const ms = Number(data.ms);
+  if (!Number.isFinite(made) || !Number.isFinite(rounds) || !Number.isFinite(ms)) return null;
+  if (rounds <= 0 || made < 0 || made > rounds || ms <= 0) return null;
+  return {
+    id: comment.id ?? null,
+    url: comment.html_url ?? null,
+    name: cleanName(data.name),
+    made: Math.round(made),
+    rounds: Math.round(rounds),
+    ms: Math.round(ms),
+    at: typeof data.at === 'string' ? data.at : (comment.created_at ?? null),
+  };
+}
+
+export function parseComments(comments = []) {
+  return (Array.isArray(comments) ? comments : []).map(parseComment).filter(Boolean);
+}
+
+// 排名：命中多的在前；同样命中比用时；再比谁先打出来
+export function rankEntries(entries = [], limit = Infinity) {
+  return [...entries]
+    .sort((a, b) => b.made - a.made || a.ms - b.ms || String(a.at).localeCompare(String(b.at)))
+    .slice(0, limit);
+}
+
+// 62.4s / 1:02.4
+export function formatDuration(ms) {
+  const seconds = Math.max(0, Number(ms) || 0) / 1000;
+  if (seconds < 60) return `${seconds.toFixed(1)}s`;
+  const minutes = Math.floor(seconds / 60);
+  const rest = seconds - minutes * 60;
+  return `${minutes}:${rest.toFixed(1).padStart(4, '0')}`;
+}
+
+// ---------- 浏览器端：读排行榜 / 提交成绩 ----------
+export function createLeaderboard({
+  owner = LEADERBOARD.owner,
+  repo = LEADERBOARD.repo,
+  titleKeyword = 'TEXT SHOT',
+  apiBase = '/api/leaderboard',
+  fetchImpl = (input, init) => fetch(input, init),
+} = {}) {
+  let cache = null; // { at, value }
+
+  // 优先走本地服务（它能带 token，且能自动建 issue）
+  async function loadFromServer() {
+    const res = await fetchImpl(apiBase, { headers: { accept: 'application/json' } });
+    if (!res.ok) throw new Error(`本地接口 ${res.status}`);
+    const data = await res.json();
+    return {
+      issue: data.issue ?? null,
+      url: data.url ?? null,
+      entries: Array.isArray(data.entries) ? data.entries : [],
+      note: data.note ?? null,
+      source: 'server',
+    };
+  }
+
+  // 静态托管时的兜底：直接用 GitHub 公开 API 读（只读，不需要 token）
+  async function findIssue() {
+    if (LEADERBOARD.issueNumber > 0) {
+      const res = await fetchImpl(`https://api.github.com/repos/${owner}/${repo}/issues/${LEADERBOARD.issueNumber}`, {
+        headers: GITHUB_HEADERS,
+      });
+      if (!res.ok) throw new Error(`GitHub issue ${res.status}`);
+      const issue = await res.json();
+      return { number: issue.number, url: issue.html_url };
+    }
+    const query = encodeURIComponent(`repo:${owner}/${repo} in:title "${titleKeyword}"`);
+    const res = await fetchImpl(`https://api.github.com/search/issues?q=${query}&per_page=5`, { headers: GITHUB_HEADERS });
+    if (!res.ok) throw new Error(`GitHub 搜索 ${res.status}`);
+    const data = await res.json();
+    const hit = (data.items ?? []).find((item) => typeof item.title === 'string' && item.title.includes(titleKeyword));
+    return hit ? { number: hit.number, url: hit.html_url } : null;
+  }
+
+  async function loadComments(number) {
+    const all = [];
+    for (let page = 1; page <= 3; page += 1) {
+      const res = await fetchImpl(
+        `https://api.github.com/repos/${owner}/${repo}/issues/${number}/comments?per_page=100&page=${page}`,
+        { headers: GITHUB_HEADERS },
+      );
+      if (!res.ok) throw new Error(`GitHub 评论 ${res.status}`);
+      const batch = await res.json();
+      all.push(...batch);
+      if (batch.length < 100) break;
+    }
+    return all;
+  }
+
+  async function loadFromGithub() {
+    const issue = await findIssue();
+    if (!issue) return { issue: null, url: null, entries: [], note: '还没有成绩记录', source: 'github' };
+    const comments = await loadComments(issue.number);
+    return { issue: issue.number, url: issue.url, entries: parseComments(comments), note: null, source: 'github' };
+  }
+
+  return {
+    async load({ force = false } = {}) {
+      if (!force && cache && Date.now() - cache.at < 60_000) return cache.value;
+      let value;
+      try {
+        value = await loadFromServer();
+      } catch {
+        try {
+          value = await loadFromGithub();
+        } catch (error) {
+          value = { issue: null, url: null, entries: [], source: 'none', error: String(error?.message ?? error) };
+        }
+      }
+      cache = { at: Date.now(), value };
+      return value;
+    },
+
+    // 一局结束后提交：{ name, made, rounds, ms }
+    async submit({ name, made, rounds = LEADERBOARD.rounds, ms }) {
+      const payload = { name: cleanName(name), made, rounds, ms, at: new Date().toISOString() };
+      try {
+        const res = await fetchImpl(apiBase, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify(payload),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) return { ok: false, error: data.error ?? `HTTP ${res.status}` };
+        cache = null;
+        return { ok: true, entry: data.entry ?? null, issue: data.issue ?? null, url: data.url ?? null };
+      } catch (error) {
+        return { ok: false, error: String(error?.message ?? error) };
+      }
+    },
+  };
+}
