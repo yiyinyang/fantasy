@@ -417,6 +417,13 @@ kbd {
   flex-wrap: wrap;
 }
 
+.board-fields {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
 .board-head h2 {
   display: flex;
   align-items: baseline;
@@ -465,6 +472,13 @@ kbd {
   outline: none;
   border-color: var(--accent);
   box-shadow: 0 0 0 2px rgba(53, 230, 196, 0.16);
+}
+
+.name-field input[type='password'] {
+  width: 216px;
+  font-family: var(--mono);
+  font-size: 12px;
+  letter-spacing: 0;
 }
 
 .board-list {

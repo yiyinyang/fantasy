@@ -57,9 +57,20 @@
       <section class="board">
         <div class="board-head">
           <h2>排行榜 <span class="board-sub" id="board-issue">载入中…</span></h2>
-          <label class="name-field">昵称
-            <input id="player-name" maxlength="16" placeholder="玩家" autocomplete="nickname" />
-          </label>
+          <div class="board-fields">
+            <label class="name-field">昵称
+              <input id="player-name" maxlength="16" placeholder="玩家" autocomplete="nickname" />
+            </label>
+            <label class="name-field">记录用 PAT
+              <input
+                id="player-token"
+                type="password"
+                placeholder="github_pat_…（可选）"
+                autocomplete="off"
+                spellcheck="false"
+              />
+            </label>
+          </div>
         </div>
         <ol class="board-list" id="board-list">
           <li class="board-empty">载入中…</li>

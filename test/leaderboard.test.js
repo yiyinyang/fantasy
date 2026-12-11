@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import {
   applySubmission,
   buildCommentBody,
+  createLeaderboard,
   formatDuration,
   parseComment,
   parseComments,
@@ -107,4 +108,72 @@ test('用时格式化', () => {
   assert.equal(formatDuration(62400), '1:02.4');
   assert.equal(formatDuration(0), '0.0s');
   assert.equal(formatDuration(undefined), '0.0s');
+});
+
+const jsonResponse = (body, status = 200) => ({
+  ok: status < 400,
+  status,
+  json: async () => body,
+  text: async () => JSON.stringify(body),
+});
+
+test('浏览器里有 PAT 时直接调 GitHub API 写评论（静态托管也能记录）', async () => {
+  const calls = [];
+  const fetchImpl = async (url, init = {}) => {
+    calls.push({ url: String(url), method: init.method ?? 'GET', headers: init.headers ?? {} });
+    if (String(url).includes('/search/issues')) {
+      return jsonResponse({ items: [{ number: 1, title: '🏀 TEXT SHOT 排行榜', html_url: 'https://x/1' }] });
+    }
+    if (String(url).includes('/issues/1/comments')) {
+      if (init.method === 'POST') {
+        const body = buildCommentBody({ name: 'A', points: 10, made: 5, rounds: 10, ms: 30000 });
+        return jsonResponse({ id: 7, body, html_url: 'https://x/c7' }, 201);
+      }
+      return jsonResponse([]);
+    }
+    return jsonResponse({}, 404);
+  };
+
+  const board = createLeaderboard({ owner: 'o', repo: 'r', getToken: () => 'tok123', fetchImpl });
+  const result = await board.submit({ name: 'A', points: 10, made: 5, rounds: 10, ms: 30000 });
+
+  assert.equal(result.ok, true);
+  assert.equal(result.channel, 'pat');
+  assert.equal(result.rank, 1);
+  assert.equal(result.issue, 1);
+  assert.equal(result.entry.id, 7);
+
+  const posted = calls.find((call) => call.method === 'POST');
+  assert.ok(posted.url.startsWith('https://api.github.com/repos/o/r/issues/1/comments'));
+  assert.equal(posted.headers.authorization, 'Bearer tok123');
+  assert.ok(!calls.some((call) => call.url.includes('/api/leaderboard')), '有 PAT 时不该再打本地接口');
+});
+
+test('没有 PAT 时退回本地服务接口', async () => {
+  const calls = [];
+  const fetchImpl = async (url, init = {}) => {
+    calls.push({ url: String(url), method: init.method ?? 'GET' });
+    return jsonResponse({ ok: true, qualified: true, rank: 2, keep: 10, issue: 1, entry: null });
+  };
+  const board = createLeaderboard({ owner: 'o', repo: 'r', getToken: () => '', fetchImpl });
+  const result = await board.submit({ name: 'B', points: 8, made: 4, rounds: 10, ms: 20000 });
+
+  assert.equal(result.channel, 'server');
+  assert.equal(calls[0].url, '/api/leaderboard');
+  assert.equal(calls[0].method, 'POST');
+});
+
+test('PAT 权限不够时把 GitHub 的报错原样带回来', async () => {
+  const fetchImpl = async (url, init = {}) => {
+    if (String(url).includes('/search/issues')) return jsonResponse({ items: [{ number: 1, title: 'TEXT SHOT', html_url: 'u' }] });
+    if (String(url).includes('/comments') && init.method === 'POST') {
+      return jsonResponse({ message: 'Resource not accessible by personal access token' }, 403);
+    }
+    return jsonResponse([]);
+  };
+  const board = createLeaderboard({ owner: 'o', repo: 'r', getToken: () => 'bad', fetchImpl });
+  const result = await board.submit({ name: 'C', points: 6, made: 3, rounds: 10, ms: 10000 });
+
+  assert.equal(result.ok, false);
+  assert.match(result.error, /Resource not accessible/);
 });

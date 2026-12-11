@@ -93,15 +93,48 @@ export function formatDuration(ms) {
   return `${minutes}:${rest.toFixed(1).padStart(4, '0')}`;
 }
 
-// ---------- 浏览器端：读排行榜 / 提交成绩 ----------
+// 浏览器端：读排行榜 / 提交成绩
+// 两种写入通道，按优先级自动选：
+//   1) 浏览器里有 PAT（存 localStorage，或本地 local-secret.json 预填）→ 直接调 GitHub API，静态托管也能记录
+//   2) 没有 PAT → POST 给本地服务 /api/leaderboard（token 在服务端）
 export function createLeaderboard({
   owner = LEADERBOARD.owner,
   repo = LEADERBOARD.repo,
   titleKeyword = 'TEXT SHOT',
   apiBase = '/api/leaderboard',
+  getToken = () => '',
   fetchImpl = (input, init) => fetch(input, init),
 } = {}) {
   let cache = null; // { at, value }
+
+  function authHeaders(token) {
+    return token ? { ...GITHUB_HEADERS, authorization: `Bearer ${token}` } : GITHUB_HEADERS;
+  }
+
+  async function githubApi(path, { token, method = 'GET', body } = {}) {
+    const res = await fetchImpl(`https://api.github.com${path}`, {
+      method,
+      headers: {
+        ...authHeaders(token),
+        ...(body ? { 'content-type': 'application/json' } : {}),
+      },
+      body: body ? JSON.stringify(body) : undefined,
+    });
+    if (res.status === 204) return null;
+    const text = await res.text();
+    let data = null;
+    try {
+      data = text ? JSON.parse(text) : null;
+    } catch {
+      data = null;
+    }
+    if (!res.ok) {
+      throw Object.assign(new Error(data?.message ? `${data.message}（HTTP ${res.status}）` : `HTTP ${res.status}`), {
+        status: res.status,
+      });
+    }
+    return data;
+  }
 
   // 优先走本地服务（它能带 token，且能自动建 issue）
   async function loadFromServer() {
@@ -117,30 +150,32 @@ export function createLeaderboard({
     };
   }
 
-  // 静态托管时的兜底：直接用 GitHub 公开 API 读（只读，不需要 token）
-  async function findIssue() {
+  // 静态托管时的兜底：直接用 GitHub 公开 API 读（只读，不需要 token；带 token 可以抬配额）
+  async function findIssue(token = '') {
     if (LEADERBOARD.issueNumber > 0) {
       const res = await fetchImpl(`https://api.github.com/repos/${owner}/${repo}/issues/${LEADERBOARD.issueNumber}`, {
-        headers: GITHUB_HEADERS,
+        headers: authHeaders(token),
       });
       if (!res.ok) throw new Error(`GitHub issue ${res.status}`);
       const issue = await res.json();
       return { number: issue.number, url: issue.html_url };
     }
     const query = encodeURIComponent(`repo:${owner}/${repo} is:issue in:title "${titleKeyword}"`);
-    const res = await fetchImpl(`https://api.github.com/search/issues?q=${query}&per_page=5`, { headers: GITHUB_HEADERS });
+    const res = await fetchImpl(`https://api.github.com/search/issues?q=${query}&per_page=5`, {
+      headers: authHeaders(token),
+    });
     if (!res.ok) throw new Error(`GitHub 搜索 ${res.status}`);
     const data = await res.json();
     const hit = (data.items ?? []).find((item) => typeof item.title === 'string' && item.title.includes(titleKeyword));
     return hit ? { number: hit.number, url: hit.html_url } : null;
   }
 
-  async function loadComments(number) {
+  async function loadComments(number, token = '') {
     const all = [];
     for (let page = 1; page <= 3; page += 1) {
       const res = await fetchImpl(
         `https://api.github.com/repos/${owner}/${repo}/issues/${number}/comments?per_page=100&page=${page}`,
-        { headers: GITHUB_HEADERS },
+        { headers: authHeaders(token) },
       );
       if (!res.ok) throw new Error(`GitHub 评论 ${res.status}`);
       const batch = await res.json();
@@ -151,10 +186,103 @@ export function createLeaderboard({
   }
 
   async function loadFromGithub() {
-    const issue = await findIssue();
+    const issue = await findIssue(getToken());
     if (!issue) return { issue: null, url: null, entries: [], note: '还没有成绩记录', source: 'github' };
-    const comments = await loadComments(issue.number);
+    const comments = await loadComments(issue.number, getToken());
     return { issue: issue.number, url: issue.url, entries: parseComments(comments), note: null, source: 'github' };
+  }
+
+  // 找到（或创建）排行榜 issue —— 走浏览器直连
+  async function ensureIssue(token, { create = false } = {}) {
+    const found = await findIssue(token);
+    if (found) return found;
+    if (!create) return null;
+    const created = await githubApi(`/repos/${owner}/${repo}/issues`, {
+      token,
+      method: 'POST',
+      body: {
+        title: LEADERBOARD.issueTitle,
+        body: `每局 ${LEADERBOARD.rounds} 球，按「总分降序 → 用时升序」排名，只保留前 ${LEADERBOARD.keep} 名。\n每条评论由 TEXT SHOT 自动生成，里面的隐藏数据请不要手改。`,
+      },
+    });
+    return { number: created.number, url: created.html_url };
+  }
+
+  // 用浏览器里的 PAT 直接写 GitHub（静态托管也能记录）
+  async function submitDirect(payload, token) {
+    const issue = await ensureIssue(token, { create: true });
+    const entries = parseComments(await loadComments(issue.number, token));
+    const candidate = { id: null, ...payload };
+    const { rank, qualified, pruned } = applySubmission(candidate, entries, LEADERBOARD.keep);
+    const keep = LEADERBOARD.keep;
+
+    if (!qualified) {
+      return {
+        ok: false,
+        qualified: false,
+        rank,
+        keep,
+        issue: issue.number,
+        url: issue.url,
+        error: `只记录前 ${keep} 名，这局排第 ${rank}`,
+      };
+    }
+
+    const created = await githubApi(`/repos/${owner}/${repo}/issues/${issue.number}/comments`, {
+      token,
+      method: 'POST',
+      body: { body: buildCommentBody(candidate) },
+    });
+
+    let removed = 0;
+    if (LEADERBOARD.prune) {
+      for (const old of pruned) {
+        if (!old.id) continue;
+        try {
+          await githubApi(`/repos/${owner}/${repo}/issues/comments/${old.id}`, { token, method: 'DELETE' });
+          removed += 1;
+        } catch {
+          /* 删不掉就留着 */
+        }
+      }
+    }
+
+    cache = null;
+    return {
+      ok: true,
+      qualified: true,
+      rank,
+      keep,
+      removed,
+      issue: issue.number,
+      url: created.html_url,
+      entry: parseComment(created),
+      channel: 'pat',
+    };
+  }
+
+  // 交给本地服务写（token 在服务端）
+  async function submitViaServer(payload) {
+    const res = await fetchImpl(apiBase, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) return { ok: false, qualified: false, error: data.error ?? `HTTP ${res.status}` };
+    cache = null;
+    return {
+      ok: data.ok !== false,
+      qualified: data.qualified !== false,
+      rank: data.rank ?? null,
+      keep: data.keep ?? LEADERBOARD.keep,
+      removed: data.removed ?? 0,
+      error: data.error ?? null,
+      entry: data.entry ?? null,
+      issue: data.issue ?? null,
+      url: data.url ?? null,
+      channel: 'server',
+    };
   }
 
   return {
@@ -177,28 +305,12 @@ export function createLeaderboard({
     // 一局结束后提交：{ name, points, made, rounds, ms }
     async submit({ name, points, made, rounds = LEADERBOARD.rounds, ms }) {
       const payload = { name: cleanName(name), points, made, rounds, ms, at: new Date().toISOString() };
+      const token = String(getToken() ?? '').trim();
       try {
-        const res = await fetchImpl(apiBase, {
-          method: 'POST',
-          headers: { 'content-type': 'application/json' },
-          body: JSON.stringify(payload),
-        });
-        const data = await res.json().catch(() => ({}));
-        if (!res.ok) return { ok: false, qualified: false, error: data.error ?? `HTTP ${res.status}` };
-        cache = null;
-        return {
-          ok: data.ok !== false,
-          qualified: data.qualified !== false,
-          rank: data.rank ?? null,
-          keep: data.keep ?? LEADERBOARD.keep,
-          removed: data.removed ?? 0,
-          error: data.error ?? null,
-          entry: data.entry ?? null,
-          issue: data.issue ?? null,
-          url: data.url ?? null,
-        };
+        if (token) return await submitDirect(payload, token);
+        return await submitViaServer(payload);
       } catch (error) {
-        return { ok: false, qualified: false, error: String(error?.message ?? error) };
+        return { ok: false, qualified: false, channel: token ? 'pat' : 'server', error: String(error?.message ?? error) };
       }
     },
   };

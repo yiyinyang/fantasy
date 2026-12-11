@@ -155,3 +155,7 @@ vite.config.ts.timestamp-*
 .nx/cache
 .nx/workspace-data
 .nx/migrate-runs
+
+# ---- TEXT SHOT ----
+# 本机私钥：只给本地开发服务器上的页面预填 PAT 用，绝不提交、也不会被 Pages 发布
+web/local-secret.json

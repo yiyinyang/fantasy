@@ -8,7 +8,65 @@ import { createWebWorld } from './world.js';
 
 const world = createWebWorld();
 const sfx = createSfx();
-const board = createLeaderboard({ owner: LEADERBOARD.owner, repo: LEADERBOARD.repo });
+
+// 记录成绩用的 token：优先用浏览器里的 PAT（静态托管也能写），否则交给本地服务
+let token = '';
+const board = createLeaderboard({ owner: LEADERBOARD.owner, repo: LEADERBOARD.repo, getToken: () => token });
+
+const TOKEN_KEY = 'text-shot:token';
+const NAME_KEY = 'text-shot:name';
+
+function readStored(key) {
+  try {
+    return window.localStorage.getItem(key) ?? '';
+  } catch {
+    return '';
+  }
+}
+
+function writeStored(key, value) {
+  try {
+    window.localStorage.setItem(key, String(value ?? ''));
+  } catch {
+    /* 隐私模式 / 无 localStorage，忽略 */
+  }
+}
+
+// 依次尝试：localStorage → 本地 local-secret.json（不会被提交/发布）→ 一次性链接 ?token=
+async function loadPrefilledToken() {
+  let value = readStored(TOKEN_KEY);
+  if (!value) {
+    try {
+      const res = await fetch('./local-secret.json', { cache: 'no-store' });
+      if (res.ok) {
+        const data = await res.json();
+        if (data?.token) {
+          value = String(data.token).trim();
+          writeStored(TOKEN_KEY, value);
+        }
+      }
+    } catch {
+      /* 没有这个文件就算了 */
+    }
+  }
+  if (!value) {
+    try {
+      const url = new URL(window.location.href);
+      const fromHash = url.hash.startsWith('#token=') ? url.hash.slice('#token='.length) : '';
+      const fromQuery = url.searchParams.get('token') ?? '';
+      if (fromHash || fromQuery) {
+        value = (fromHash || fromQuery).trim();
+        writeStored(TOKEN_KEY, value);
+        url.searchParams.delete('token');
+        url.hash = '';
+        window.history.replaceState(null, '', url.toString()); // 从地址栏抹掉
+      }
+    } catch {
+      /* 环境不支持就算了 */
+    }
+  }
+  return value;
+}
 
 const dom = {
   stage: document.getElementById('stage'),
@@ -29,6 +87,7 @@ const dom = {
   boardIssue: document.getElementById('board-issue'),
   boardNote: document.getElementById('board-note'),
   playerName: document.getElementById('player-name'),
+  playerToken: document.getElementById('player-token'),
   result: document.getElementById('result'),
   resultPoints: document.getElementById('result-points'),
   resultMade: document.getElementById('result-made'),
@@ -157,13 +216,18 @@ async function onGameOver() {
     if (result.rank) dom.resultRank.textContent = `第 ${result.rank} 名`;
 
     if (result.ok) {
-      dom.resultStatus.textContent = `已记到 GitHub${result.issue ? ` Issue #${result.issue}` : ''}`;
+      const via = result.channel === 'pat' ? '（本机 PAT）' : '';
+      dom.resultStatus.textContent = `已记到 GitHub${result.issue ? ` Issue #${result.issue}` : ''}${via}`;
       dom.resultStatus.className = 'result-status ok';
     } else if (result.qualified === false) {
       dom.resultStatus.textContent = `只留前 ${result.keep ?? LEADERBOARD.keep} 名，这局排第 ${result.rank ?? '-'}，没有记录`;
       dom.resultStatus.className = 'result-status warn';
     } else {
-      dom.resultStatus.textContent = `没能记录：${result.error}`;
+      const hint =
+        !token && /404|Failed to fetch|NetworkError|Load failed/i.test(String(result.error))
+          ? '：静态托管没有后端，在下面「记录用 PAT」填一枚 Issues 读写的 token 即可（只存在这台浏览器）'
+          : '';
+      dom.resultStatus.textContent = `没能记录：${result.error}${hint}`;
       dom.resultStatus.className = 'result-status err';
     }
   } catch (error) {
@@ -199,7 +263,9 @@ async function refreshBoard() {
   dom.boardNote.textContent = data.error
     ? `读取失败：${data.error}`
     : data.note ??
-      `每局 ${LEADERBOARD.rounds} 球，按总分降序、用时升序排名，只记录前 ${LEADERBOARD.keep} 名（显示前 ${LEADERBOARD.topN}）。`;
+      `每局 ${LEADERBOARD.rounds} 球，按总分降序、用时升序排名，只记录前 ${LEADERBOARD.keep} 名（显示前 ${LEADERBOARD.topN}）。记录方式：${
+        token ? '本机 PAT（只存在这台浏览器）' : '本地服务 npm run web（静态托管下只读）'
+      }`;
   return ranked;
 }
 
@@ -322,22 +388,29 @@ function boot() {
   syncHud();
 
   // 昵称记在本机
-  try {
-    const saved = window.localStorage.getItem('text-shot:name');
-    if (saved) dom.playerName.value = saved;
-  } catch {
-    /* 隐私模式下没有 localStorage，忽略 */
-  }
-  dom.playerName.addEventListener('input', () => {
-    try {
-      window.localStorage.setItem('text-shot:name', dom.playerName.value.trim());
-    } catch {
-      /* 忽略 */
-    }
+  const savedName = readStored(NAME_KEY);
+  if (savedName) dom.playerName.value = savedName;
+  dom.playerName.addEventListener('input', () => writeStored(NAME_KEY, dom.playerName.value.trim()));
+
+  // 记录用 PAT：改了立刻生效（存本机，不上传）
+  dom.playerToken.addEventListener('change', () => {
+    token = dom.playerToken.value.trim();
+    writeStored(TOKEN_KEY, token);
+    refreshBoard();
   });
 
   // 开局先读一次排行榜
   refreshBoard();
+
+  // 本机若有预置 token（local-secret.json 或 ?token= 链接），填进输入框再读一次
+  loadPrefilledToken()
+    .then((value) => {
+      if (!value) return;
+      token = value;
+      dom.playerToken.value = value;
+      refreshBoard();
+    })
+    .catch(() => {});
 
   requestAnimationFrame((now) => {
     last = now;

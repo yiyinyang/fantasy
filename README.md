@@ -61,14 +61,21 @@ $env:GITHUB_TOKEN='github_pat_xxx'; npm run web
   （`prune: false` 可以改成只增不删）。
 - **数据格式**：评论正文是给人看的（`**昵称** · 总分 18 · 命中 7/10 · 62.3s（命中率 70%）`），
   真正的数据藏在同一段评论的 HTML 注释 `<!-- text-shot-score {...} -->` 里，所以 issue 里还能正常写人话。
-- **写入**：只有 `npm run web` 起的本地服务能写（token 在服务端，绝不进浏览器）。需要一枚
-  **fine-grained PAT**，权限勾 **Issues: Read and write** + **Metadata: Read**，并选中 `fantasy` 仓库：
+- **写入有两条通道，页面自动选**：
+  1. **浏览器里有 PAT** → 直接调 GitHub API，所以**静态托管（Pages / 单文件版）也能记录**。
+     在排行榜面板的「记录用 PAT」里填一次就行，只存在这台浏览器的 localStorage，不上传、不进仓库。
+     也可以写进 `web/local-secret.json`（已在 `.gitignore` 排除，只有本地 `npm run web` 会把它提供给页面**预填**），
+     或用一次性链接 `…/web/?token=xxx`（会自动存进 localStorage 并从地址栏抹掉）。
+  2. **没有 PAT** → POST 给本地服务 `/api/leaderboard`，token 从服务端环境变量读：
 
-  ```powershell
-  $env:GITHUB_TOKEN='github_pat_xxx'; npm run web
-  ```
+     ```powershell
+     $env:GITHUB_TOKEN='github_pat_xxx'; npm run web
+     ```
 
-  没配 token 时：页面仍然能读排行榜（浏览器直接调 GitHub 公开 API），但结束时只会提示"没能记录"。
+- **token 需要什么权限**：只记录成绩的话 **Issues: Read and write**（外加自动带的 Metadata: Read）就够，
+  **Contents 是 `git push` 用的，可以不给**。PAT 建议只授权这一个仓库、有效期尽量短。
+- ⚠️ **别把 PAT 写进会被发布的文件**：`web/*.js` 会被 Pages 原样发出去，而且 GitHub 的 secret scanning
+  会自动吊销出现在公开仓库里的 token。所以它只待在「浏览器 localStorage / 被 gitignore 的本机文件 / 环境变量」这三处。
 - **issue 从哪来**：默认自动——按标题 `🏀 TEXT SHOT 排行榜` 找，找不到就在**第一次提交成绩时自动创建**。
   想固定到某个 issue，把 `web/config.js` 里的 `issueNumber` 填上编号即可（`0` 表示自动）。
 - **静态托管（GitHub Pages / dist）**：只能读、不能写（没有后端放 token）。想看实时的成绩榜就用 `npm run web`。
@@ -221,7 +228,7 @@ test/*.test.js    node:test 单测（物理、状态机、终端渲染、网页�
 ## 测试
 
 ```bash
-npm test          # 等价于 node --test，46 个用例
+npm test          # 等价于 node --test，49 个用例
 npm run check:web # 起静态服务器，确认页面/样式/脚本/复用的模块/排行榜接口都正常
 npm run build     # 生成 dist/index.html 单文件静态版
 ```
