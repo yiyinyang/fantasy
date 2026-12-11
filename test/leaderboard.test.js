@@ -163,6 +163,29 @@ test('没有 PAT 时退回本地服务接口', async () => {
   assert.equal(calls[0].method, 'POST');
 });
 
+test('读取评论要禁用缓存（否则写入后 60 秒内看不到新成绩）', async () => {
+  const calls = [];
+  const fetchImpl = async (url, init = {}) => {
+    calls.push({ url: String(url), cache: init.cache });
+    if (String(url).includes('/search/issues')) {
+      return jsonResponse({ items: [{ number: 1, title: '🏀 TEXT SHOT 排行榜', html_url: 'u' }] });
+    }
+    if (String(url).includes('/comments')) {
+      const body = buildCommentBody({ name: 'A', points: 10, made: 5, rounds: 10, ms: 30000 });
+      return jsonResponse([{ id: 1, body, html_url: 'u' }]);
+    }
+    return jsonResponse({}, 404);
+  };
+
+  const board = createLeaderboard({ owner: 'o', repo: 'r', getToken: () => 't', fetchImpl });
+  const data = await board.load({ force: true });
+
+  assert.equal(data.entries.length, 1, '应该能读到刚写入的成绩');
+  const commentCall = calls.find((call) => call.url.includes('/comments'));
+  assert.equal(commentCall.cache, 'no-store', '评论请求必须禁用浏览器缓存');
+  assert.match(commentCall.url, /[?&]_=\d+/, '要带时间戳破掉 CDN 的 60 秒缓存');
+});
+
 test('PAT 权限不够时把 GitHub 的报错原样带回来', async () => {
   const fetchImpl = async (url, init = {}) => {
     if (String(url).includes('/search/issues')) return jsonResponse({ items: [{ number: 1, title: 'TEXT SHOT', html_url: 'u' }] });

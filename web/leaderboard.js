@@ -114,6 +114,7 @@ export function createLeaderboard({
   async function githubApi(path, { token, method = 'GET', body } = {}) {
     const res = await fetchImpl(`https://api.github.com${path}`, {
       method,
+      cache: 'no-store',
       headers: {
         ...authHeaders(token),
         ...(body ? { 'content-type': 'application/json' } : {}),
@@ -138,7 +139,7 @@ export function createLeaderboard({
 
   // 优先走本地服务（它能带 token，且能自动建 issue）
   async function loadFromServer() {
-    const res = await fetchImpl(apiBase, { headers: { accept: 'application/json' } });
+    const res = await fetchImpl(apiBase, { cache: 'no-store', headers: { accept: 'application/json' } });
     if (!res.ok) throw new Error(`本地接口 ${res.status}`);
     const data = await res.json();
     return {
@@ -154,6 +155,7 @@ export function createLeaderboard({
   async function findIssue(token = '') {
     if (LEADERBOARD.issueNumber > 0) {
       const res = await fetchImpl(`https://api.github.com/repos/${owner}/${repo}/issues/${LEADERBOARD.issueNumber}`, {
+        cache: 'no-store',
         headers: authHeaders(token),
       });
       if (!res.ok) throw new Error(`GitHub issue ${res.status}`);
@@ -162,6 +164,7 @@ export function createLeaderboard({
     }
     const query = encodeURIComponent(`repo:${owner}/${repo} is:issue in:title "${titleKeyword}"`);
     const res = await fetchImpl(`https://api.github.com/search/issues?q=${query}&per_page=5`, {
+      cache: 'no-store',
       headers: authHeaders(token),
     });
     if (!res.ok) throw new Error(`GitHub 搜索 ${res.status}`);
@@ -173,9 +176,10 @@ export function createLeaderboard({
   async function loadComments(number, token = '') {
     const all = [];
     for (let page = 1; page <= 3; page += 1) {
+      // GitHub 的评论列表带 Cache-Control: max-age=60，不加 no-store + 时间戳会读到旧列表
       const res = await fetchImpl(
-        `https://api.github.com/repos/${owner}/${repo}/issues/${number}/comments?per_page=100&page=${page}`,
-        { headers: authHeaders(token) },
+        `https://api.github.com/repos/${owner}/${repo}/issues/${number}/comments?per_page=100&page=${page}&_=${Date.now()}`,
+        { cache: 'no-store', headers: authHeaders(token) },
       );
       if (!res.ok) throw new Error(`GitHub 评论 ${res.status}`);
       const batch = await res.json();
