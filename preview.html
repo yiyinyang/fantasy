@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>河床 150×150 · 手绘风格</title>
+  <style>
+    :root { color-scheme: dark; }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      display: grid;
+      place-items: center;
+      background: radial-gradient(1100px 700px at 50% -10%, #22343a, #121b1f 72%);
+      color: #d8e4e2;
+      font-family: system-ui, -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif;
+    }
+    main {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 26px;
+      padding: 32px;
+      align-items: flex-end;
+      justify-content: center;
+    }
+    figure { margin: 0; display: grid; gap: 10px; justify-items: center; }
+    .frame {
+      padding: 10px;
+      background: #0e1619;
+      border: 1px solid #27373b;
+      border-radius: 14px;
+      box-shadow: 0 22px 44px -24px #000c;
+    }
+    figcaption { font-size: 13px; letter-spacing: .04em; color: #8fa6a3; }
+    .frame img { display: block; border-radius: 6px; }
+    .actual img { width: 150px; height: 150px; }
+    .zoom img { width: 450px; height: 450px; image-rendering: pixelated; }
+    .zoom-smooth img { width: 450px; height: 450px; }
+    a { color: #7fc8c0; }
+    .wrap { display: grid; gap: 16px; justify-items: center; }
+    .more { margin: 0; font-size: 13px; color: #8fa6a3; }
+    .more a { text-decoration: none; }
+    .more a:hover { text-decoration: underline; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <main>
+      <figure class="frame actual">
+        <img src="riverbed.svg" width="150" height="150" alt="俯视河床手绘插画，150×150">
+        <figcaption>原始尺寸 · 150 × 150</figcaption>
+      </figure>
+      <figure class="frame zoom">
+        <img src="riverbed.svg" width="450" height="450" alt="河床插画 3 倍像素放大">
+        <figcaption>3× 放大（实际像素）</figcaption>
+      </figure>
+      <figure class="frame zoom-smooth">
+        <img src="riverbed.svg" width="450" height="450" alt="河床插画 3 倍矢量放大">
+        <figcaption>3× 放大（矢量重采样）</figcaption>
+      </figure>
+    </main>
+    <p class="more"><a href="water.html">打开 WebGL 水面着色器版本 →</a></p>
+  </div>
+</body>
+</html>

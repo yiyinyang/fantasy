@@ -1,0 +1,373 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>河床 150×150 · WebGL 手绘水面着色器</title>
+  <style>
+    :root { color-scheme: dark; --line: #27373b; --panel: #0e1619; --accent: #7fc8c0; --text: #d8e4e2; --muted: #8fa6a3; }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      display: grid;
+      place-items: center;
+      background: radial-gradient(1100px 700px at 50% -10%, #22343a, #121b1f 72%);
+      color: var(--text);
+      font-family: system-ui, -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif;
+    }
+    .page { display: grid; gap: 22px; padding: 28px 20px 34px; justify-items: center; }
+    .head { display: grid; gap: 6px; justify-items: center; text-align: center; }
+    .head h1 { margin: 0; font-size: 20px; font-weight: 650; letter-spacing: .02em; }
+    .head p { margin: 0; font-size: 13px; color: var(--muted); }
+    .stage { display: flex; flex-wrap: wrap; gap: 22px; align-items: stretch; justify-content: center; }
+    .frame {
+      padding: 10px;
+      background: var(--panel);
+      border: 1px solid var(--line);
+      border-radius: 16px;
+      box-shadow: 0 24px 48px -26px #000c;
+    }
+    .frame canvas { display: block; width: min(460px, 84vw); height: auto; aspect-ratio: 1; border-radius: 8px; background: #0b1214; }
+    .panel {
+      width: 242px;
+      padding: 16px 16px 14px;
+      background: var(--panel);
+      border: 1px solid var(--line);
+      border-radius: 16px;
+      display: grid;
+      gap: 12px;
+      align-content: start;
+    }
+    .row { display: flex; justify-content: space-between; align-items: center; font-size: 13px; color: var(--text); }
+    .row .val { color: var(--accent); font-variant-numeric: tabular-nums; }
+    .panel input[type="range"] { width: 100%; accent-color: var(--accent); margin: -6px 0 0; }
+    .panel input[type="checkbox"] { width: 16px; height: 16px; accent-color: var(--accent); }
+    .hint { margin: 2px 0 0; font-size: 12px; line-height: 1.7; color: var(--muted); }
+    .status { margin: 0; font-size: 12px; line-height: 1.6; color: var(--accent); word-break: break-word; }
+    .status.err { color: #e8a08a; }
+    .links { margin: 4px 0 0; }
+    .links a { color: var(--accent); font-size: 13px; text-decoration: none; }
+    .links a:hover { text-decoration: underline; }
+  </style>
+</head>
+<body>
+  <div class="page">
+    <header class="head">
+      <h1>河床 · WebGL 手绘水面</h1>
+      <p>150×150 手绘河床贴图 + 片元着色器：焦散光网 · 水波折射 · 涟漪 · 手绘线条沸腾</p>
+    </header>
+    <div class="stage">
+      <div class="frame">
+        <canvas id="gl" width="600" height="600" aria-label="带实时水面着色器效果的俯视河床"></canvas>
+      </div>
+      <aside class="panel">
+        <div class="row"><label for="anim">水面动画</label><input id="anim" type="checkbox" checked></div>
+        <div class="row"><label for="caustic">焦散强度</label><span class="val" id="caustic-v">0.85</span></div>
+        <input id="caustic" type="range" min="0" max="1.6" step="0.05" value="0.85">
+        <div class="row"><label for="refract">水波折射</label><span class="val" id="refract-v">1.00</span></div>
+        <input id="refract" type="range" min="0" max="2" step="0.05" value="1">
+        <div class="row"><label for="boil">手绘抖动</label><span class="val" id="boil-v">0.60</span></div>
+        <input id="boil" type="range" min="0" max="1" step="0.05" value="0.6">
+        <p class="hint">点击水面：产生涟漪<br>移动指针：扰动水面</p>
+        <p class="status" id="status">正在初始化 WebGL…</p>
+        <p class="links"><a href="preview.html">← 返回静态预览</a></p>
+      </aside>
+    </div>
+  </div>
+  <script src="water-texture.js"></script>
+  <script>
+  (() => {
+    'use strict';
+    const canvas = document.getElementById('gl');
+    const statusEl = document.getElementById('status');
+    const fail = (msg) => { statusEl.textContent = msg; statusEl.classList.add('err'); };
+
+    const gl = canvas.getContext('webgl', { alpha: false, antialias: false });
+    if (!gl) { fail('当前环境不支持 WebGL，无法运行水面着色器。'); return; }
+
+    const VERT = `
+attribute vec2 aPos;
+varying vec2 vUv;
+void main() {
+  vUv = aPos * 0.5 + 0.5;
+  gl_Position = vec4(aPos, 0.0, 1.0);
+}`;
+
+    const FRAG = `
+#ifdef GL_FRAGMENT_PRECISION_HIGH
+precision highp float;
+#else
+precision mediump float;
+#endif
+
+varying vec2 vUv;
+uniform sampler2D uTex;
+uniform float uTime;
+uniform float uCaustic;
+uniform float uRefract;
+uniform float uBoil;
+uniform vec2  uPointer;
+uniform float uPointerAmt;
+uniform vec4  uDrops[6];
+
+// 水流方向（uv 空间，v 朝上）：右上 → 左下，与贴图里的沙纹方向一致
+const vec2 FLOW = vec2(-0.834, -0.552);
+
+float hash21(vec2 p) {
+  p = fract(p * vec2(123.34, 456.21));
+  p += dot(p, p + 45.32);
+  return fract(p.x * p.y);
+}
+
+float vnoise(vec2 p) {
+  vec2 i = floor(p);
+  vec2 f = fract(p);
+  vec2 w = f * f * (3.0 - 2.0 * f);
+  return mix(mix(hash21(i), hash21(i + vec2(1.0, 0.0)), w.x),
+             mix(hash21(i + vec2(0.0, 1.0)), hash21(i + vec2(1.0, 1.0)), w.x), w.y);
+}
+
+float fbm(vec2 p) {
+  float s = 0.0;
+  float a = 0.5;
+  for (int i = 0; i < 4; i++) {
+    s += a * vnoise(p);
+    p = p * 2.03 + vec2(17.1, 9.7);
+    a *= 0.5;
+  }
+  return s;
+}
+
+// 水面高度场：沿水流漂移的两层噪声 + 指针扰动 + 涟漪
+float surface(vec2 uv, float t) {
+  vec2 p1 = uv * 3.0 - FLOW * t * 0.10;
+  vec2 p2 = uv * 6.8 - FLOW * t * 0.17 + 31.7;
+  float h = fbm(p1) * 0.75 + fbm(p2) * 0.35;
+
+  vec2 dp = uv - uPointer;
+  float pd = length(dp);
+  h += uPointerAmt * 0.16 * sin(pd * 46.0 - t * 8.0) * exp(-pd * 14.0) * smoothstep(0.0, 0.03, pd);
+
+  for (int i = 0; i < 6; i++) {
+    vec4 d = uDrops[i];
+    float age = t - d.z;
+    if (age > 0.0 && age < 2.4) {
+      float r = length(uv - d.xy);
+      h += d.w * 0.32 * exp(-r * 11.0) * exp(-age * 1.6) * sin(r * 46.0 - age * 10.0) * smoothstep(0.0, 0.04, r);
+    }
+  }
+  return h;
+}
+
+// 焦散亮网：几组互相扭曲的正弦场叠加
+float caustic(vec2 uv, float t) {
+  vec2 p = uv * 4.4;
+  float tt = t * 0.42;
+  float v = 0.0;
+  v += sin(p.x * 2.7 + sin(p.y * 2.1 + tt * 1.3) + tt * 0.7);
+  v += sin(p.y * 2.4 + sin(p.x * 2.6 - tt * 0.9) - tt * 0.5);
+  v += sin((p.x + p.y) * 1.9 + sin(p.x * 1.4 - p.y * 1.1 + tt) + tt * 0.3);
+  float c = 1.0 - abs(sin(v * 1.15));
+  return pow(c, 11.0);
+}
+void main() {
+  float t = uTime;
+
+  // 手绘线条“沸腾”：按 7fps 取整的随机微偏移，模拟逐帧手绘动画的线条抖动
+  float boilT = floor(t * 7.0);
+  vec2 uv = vUv + uBoil * (vec2(hash21(vec2(boilT, 1.3)), hash21(vec2(boilT, 7.9))) - 0.5) * 0.008;
+
+  // 水面梯度 → 折射 UV 偏移（带一点红蓝色散）
+  float e = 0.004;
+  float h0 = surface(uv, t);
+  vec2 grad = vec2(surface(uv + vec2(e, 0.0), t) - h0, surface(uv + vec2(0.0, e), t) - h0) / e;
+  vec2 off = grad * uRefract * 0.0042;
+
+  vec2 suv = clamp(uv + off, vec2(0.001), vec2(0.999));
+  vec2 cdir = off * 0.5;
+  vec3 col;
+  col.r = texture2D(uTex, clamp(suv + cdir, vec2(0.001), vec2(0.999))).r;
+  col.g = texture2D(uTex, suv).g;
+  col.b = texture2D(uTex, clamp(suv - cdir, vec2(0.001), vec2(0.999))).b;
+
+  // 焦散光网：噪声打断 + 错位复描，得到断续的手绘亮线
+  vec2 cuv = uv + FLOW * t * 0.035;
+  float c1 = caustic(cuv, t);
+  float c2 = caustic(cuv + vec2(0.012, -0.009), t + 0.7);
+  float brk = 0.3 + 1.0 * smoothstep(0.22, 0.7, vnoise(uv * 24.0 + vec2(t * 0.35, -t * 0.22)));
+  float caus = clamp((c1 + c2 * 0.42) * brk, 0.0, 1.0);
+  col = mix(col, vec3(0.96, 1.0, 0.98), caus * uCaustic * 0.48);
+
+  // 水面波峰线：沿水流方向的断续浅色弧线
+  vec2 f = vec2(dot(uv, FLOW), dot(uv, vec2(-FLOW.y, FLOW.x)));
+  float wob = fbm(vec2(f.x * 2.4 - t * 0.22, f.y * 5.5));
+  float phase = f.y * 30.0 + wob * 7.0 + t * 0.5;
+  float line = smoothstep(0.945, 0.997, sin(phase));
+  float dash = smoothstep(0.42, 0.6, vnoise(vec2(f.x * 3.0 - t * 0.16, floor(phase * 0.5))));
+  col = mix(col, vec3(0.985, 1.0, 0.99), line * dash * 0.42);
+
+  // 涟漪圈（点击 / 自动落点）
+  float ring = 0.0;
+  for (int i = 0; i < 6; i++) {
+    vec4 d = uDrops[i];
+    float age = t - d.z;
+    if (age > 0.0 && age < 2.4) {
+      float r = length(vUv - d.xy);
+      float front = age * 0.215;
+      float w = 0.01 + age * 0.004;
+      float r1 = smoothstep(w, 0.0, abs(r - front));
+      float r2 = smoothstep(w, 0.0, abs(r - front + 0.045)) * 0.55;
+      ring += (r1 + r2) * d.w * exp(-age * 1.4) * smoothstep(0.0, 0.06, age);
+    }
+  }
+  col = mix(col, vec3(1.0, 1.0, 0.975), clamp(ring, 0.0, 1.0) * 0.5);
+
+  // 细碎闪点
+  vec2 gcell = floor(vUv * 38.0);
+  float gh = hash21(gcell);
+  float tw = 0.5 + 0.5 * sin(t * (2.0 + gh * 3.0) + gh * 40.0);
+  float star = smoothstep(0.17, 0.02, length(fract(vUv * 38.0) - 0.5)) * step(0.982, gh);
+  col += star * tw * vec3(0.9, 1.0, 0.95) * 0.42;
+
+  // 轻微暗角
+  vec2 vc = vUv - 0.5;
+  col *= 1.0 - dot(vc, vc) * 0.22;
+
+  gl_FragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
+}
+`;
+
+    function compile(type, src) {
+      const sh = gl.createShader(type);
+      gl.shaderSource(sh, src);
+      gl.compileShader(sh);
+      if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) {
+        throw new Error(gl.getShaderInfoLog(sh) || '着色器编译失败');
+      }
+      return sh;
+    }
+
+    let prog;
+    try {
+      prog = gl.createProgram();
+      gl.attachShader(prog, compile(gl.VERTEX_SHADER, VERT));
+      gl.attachShader(prog, compile(gl.FRAGMENT_SHADER, FRAG));
+      gl.linkProgram(prog);
+      if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) {
+        throw new Error(gl.getProgramInfoLog(prog) || '着色器链接失败');
+      }
+    } catch (err) {
+      fail('WebGL 初始化失败：' + err.message);
+      return;
+    }
+    gl.useProgram(prog);
+
+    // 全屏四边形
+    const quad = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, quad);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
+    const aPos = gl.getAttribLocation(prog, 'aPos');
+    gl.enableVertexAttribArray(aPos);
+    gl.vertexAttribPointer(aPos, 2, gl.FLOAT, false, 0, 0);
+
+    const U = (name) => gl.getUniformLocation(prog, name);
+    const u = {
+      tex: U('uTex'), time: U('uTime'), caustic: U('uCaustic'), refract: U('uRefract'),
+      boil: U('uBoil'), pointer: U('uPointer'), pointerAmt: U('uPointerAmt'), drops: U('uDrops[0]'),
+    };
+
+    // 贴图：来自水彩底图 riverbed.png（base64 内嵌在 water-texture.js）
+    const tex = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, tex);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
+    gl.uniform1i(u.tex, 0);
+
+    let ready = false;
+    const img = new Image();
+    img.onload = () => {
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, tex);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, img);
+      ready = true;
+      statusEl.textContent = 'WebGL 就绪 · 150×150 手绘贴图 + 实时水面着色器';
+    };
+    img.onerror = () => fail('河床贴图加载失败：请先运行 npm run embed 生成 water-texture.js');
+    img.src = window.RIVERBED_TEXTURE || '';
+
+    // 控件
+    const $ = (id) => document.getElementById(id);
+    const animEl = $('anim');
+    const causticEl = $('caustic'), refractEl = $('refract'), boilEl = $('boil');
+    const syncLabels = () => {
+      $('caustic-v').textContent = Number(causticEl.value).toFixed(2);
+      $('refract-v').textContent = Number(refractEl.value).toFixed(2);
+      $('boil-v').textContent = Number(boilEl.value).toFixed(2);
+    };
+    [causticEl, refractEl, boilEl].forEach((el) => el.addEventListener('input', syncLabels));
+    syncLabels();
+
+    // 涟漪：最多 6 个活跃落点（xy=位置 uv，z=开始时间，w=强度）
+    const DROP_N = 6;
+    const dropData = new Float32Array(DROP_N * 4);
+    let dropCursor = 0;
+    let animTime = 0;
+    let running = animEl.checked;
+    animEl.addEventListener('change', () => { running = animEl.checked; });
+
+    function addDrop(x, y, strength) {
+      const i = dropCursor % DROP_N;
+      dropCursor++;
+      dropData.set([x, y, animTime, strength], i * 4);
+    }
+
+    // 自动落点（周期循环，保证画面里始终有涟漪可看）
+    const AUTO_POS = [[0.34, 0.62], [0.66, 0.74], [0.82, 0.34], [0.5, 0.2], [0.22, 0.78], [0.72, 0.14]];
+    let nextAuto = 0.8, autoIdx = 0;
+
+    let pointer = [-10, -10];
+    let pointerAmt = 0;
+    const toUv = (e) => {
+      const r = canvas.getBoundingClientRect();
+      return [(e.clientX - r.left) / r.width, 1 - (e.clientY - r.top) / r.height];
+    };
+    canvas.addEventListener('pointermove', (e) => { pointer = toUv(e); pointerAmt = 1; });
+    canvas.addEventListener('pointerleave', () => { pointer = [-10, -10]; pointerAmt = 0; });
+    canvas.addEventListener('pointerdown', (e) => { const p = toUv(e); addDrop(p[0], p[1], 1); });
+
+    // 主循环
+    let last = performance.now();
+    function frame(now) {
+      const dt = Math.min(0.05, (now - last) / 1000);
+      last = now;
+      if (running) {
+        animTime += dt;
+        if (animTime >= nextAuto) {
+          const p = AUTO_POS[autoIdx++ % AUTO_POS.length];
+          addDrop(p[0], p[1], 0.85);
+          nextAuto += 2.4;
+        }
+      }
+      pointerAmt = Math.max(0, pointerAmt - dt * 2.6);
+      if (ready) {
+        gl.viewport(0, 0, canvas.width, canvas.height);
+        gl.uniform1f(u.time, animTime);
+        gl.uniform1f(u.caustic, Number(causticEl.value));
+        gl.uniform1f(u.refract, Number(refractEl.value));
+        gl.uniform1f(u.boil, Number(boilEl.value));
+        gl.uniform2f(u.pointer, pointer[0], pointer[1]);
+        gl.uniform1f(u.pointerAmt, pointerAmt);
+        gl.uniform4fv(u.drops, dropData);
+        gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+      }
+      requestAnimationFrame(frame);
+    }
+    requestAnimationFrame(frame);
+  })();
+  </script>
+</body>
+</html>

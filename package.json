@@ -1,0 +1,13 @@
+{
+  "name": "riverbed-art",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "description": "150x150 hand-drawn top-down riverbed illustration (SVG + PNG)",
+  "scripts": {
+    "gen": "node tools/gen-riverbed.mjs",
+    "render": "node tools/render.mjs",
+    "embed": "node tools/embed-texture.mjs",
+    "build": "node tools/gen-riverbed.mjs && node tools/render.mjs && node tools/embed-texture.mjs"
+  }
+}
